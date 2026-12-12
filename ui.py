@@ -1,0 +1,409 @@
+"""
+Tampilan AutoClipper PRO (Gradio + tema & CSS kustom).
+"""
+import html
+
+
+CSS = r"""
+:root, .dark {
+  --ac-bg: #07070d;
+  --ac-panel: #11111b;
+  --ac-panel-2: #171724;
+  --ac-line: rgba(255,255,255,0.07);
+  --ac-text: #ececf4;
+  --ac-mute: #9a9ab0;
+  --ac-v: #8b5cf6;
+  --ac-p: #ec4899;
+  --ac-c: #22d3ee;
+  --ac-grad: linear-gradient(135deg, #8b5cf6 0%, #ec4899 55%, #f97316 100%);
+}
+body, gradio-app, .gradio-container { background: var(--ac-bg) !important; }
+.gradio-container {
+  max-width: 1440px !important; margin: 0 auto !important; padding: 18px 28px 40px !important;
+  background:
+    radial-gradient(900px 500px at 8% -10%, rgba(139,92,246,0.18), transparent 60%),
+    radial-gradient(800px 500px at 100% 0%, rgba(236,72,153,0.12), transparent 60%),
+    var(--ac-bg) !important;
+}
+footer { display: none !important; }
+
+/* ---------- header ---------- */
+.ac-hero { display:flex; align-items:center; justify-content:space-between; gap:24px;
+  padding: 26px 30px; border-radius: 22px; border:1px solid var(--ac-line);
+  background: linear-gradient(135deg, rgba(139,92,246,0.16), rgba(236,72,153,0.08) 60%, rgba(17,17,27,0.6));
+  backdrop-filter: blur(8px); position:relative; overflow:hidden; }
+.ac-hero:after { content:""; position:absolute; right:-80px; top:-80px; width:280px; height:280px;
+  background: var(--ac-grad); filter: blur(90px); opacity:.35; }
+.ac-brand { display:flex; align-items:center; gap:18px; z-index:1; }
+.ac-logo { width:58px; height:58px; border-radius:16px; background: var(--ac-grad);
+  display:grid; place-items:center; font-size:28px; box-shadow: 0 10px 30px rgba(236,72,153,.35); }
+.ac-title { font-size: 30px; font-weight: 800; letter-spacing:-0.02em; color: var(--ac-text); line-height:1.1; }
+.ac-pro { display:inline-block; vertical-align: middle; margin-left:6px; padding: 3px 10px 4px; border-radius: 9px;
+  font-size: 15px; font-weight: 800; letter-spacing: .06em; color: #fff !important; background: var(--ac-grad);
+  box-shadow: 0 6px 18px rgba(236,72,153,.35); position: relative; top: -3px; }
+.ac-sub { color: var(--ac-mute); font-size: 14.5px; margin-top: 6px; }
+.ac-badges { display:flex; gap:8px; flex-wrap:wrap; z-index:1; }
+.ac-badge { padding:7px 13px; border-radius:999px; font-size:12.5px; font-weight:600; color:var(--ac-text);
+  background: rgba(255,255,255,0.06); border:1px solid var(--ac-line); white-space:nowrap; }
+.ac-badge b { color: #c4b5fd; }
+
+/* ---------- stat cards ---------- */
+.ac-stats { display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap:12px; margin-top:14px; }
+.ac-stat { padding:14px 16px; border-radius:16px; background: var(--ac-panel); border:1px solid var(--ac-line);
+  display:flex; gap:12px; align-items:center; }
+.ac-stat .ic { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; font-size:19px;
+  background: rgba(139,92,246,0.14); flex:none; }
+.ac-stat .k { color: var(--ac-mute); font-size: 11.5px; text-transform: uppercase; letter-spacing: .08em; }
+.ac-stat .v { color: var(--ac-text); font-size: 14.5px; font-weight: 700; margin-top:2px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ac-stat .s { color: #86efac; font-size: 11.5px; margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ac-stat .s.off { color: var(--ac-mute); }
+@media (max-width: 900px) { .ac-stats { grid-template-columns: repeat(2, 1fr); } .ac-hero { flex-direction:column; align-items:flex-start; } }
+
+/* ---------- panels ---------- */
+.ac-card { background: var(--ac-panel) !important; border: 1px solid var(--ac-line) !important;
+  border-radius: 20px !important; padding: 18px !important; box-shadow: 0 20px 50px rgba(0,0,0,.25); }
+.ac-step { display:flex; align-items:center; gap:10px; color: var(--ac-text); font-weight:700; font-size:15px;
+  margin: 2px 0 10px; }
+.ac-step i { font-style:normal; width:26px; height:26px; border-radius:8px; display:grid; place-items:center;
+  font-size:13px; background: var(--ac-grad); color:white; }
+.ac-step small { color: var(--ac-mute); font-weight: 500; font-size: 12.5px; margin-left: 4px; }
+.ac-gap { height: 14px; }
+
+/* tiles untuk pilihan jenis video & format */
+.ac-tiles .wrap { display:grid !important; grid-template-columns: repeat(3, minmax(0,1fr)); gap:10px !important; }
+.ac-tiles.four .wrap { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.ac-tiles label { border-radius: 14px !important; padding: 13px 14px !important; min-height: 52px;
+  background: var(--ac-panel-2) !important; border: 1px solid var(--ac-line) !important;
+  transition: all .15s ease; font-weight:600 !important; }
+.ac-tiles label:hover { border-color: rgba(139,92,246,.6) !important; transform: translateY(-1px); }
+.ac-tiles label.selected { background: linear-gradient(135deg, rgba(139,92,246,.28), rgba(236,72,153,.18)) !important;
+  border-color: rgba(167,139,250,.9) !important; box-shadow: 0 0 0 3px rgba(139,92,246,.15); }
+
+/* tombol */
+.ac-go button, button.ac-go { background: var(--ac-grad) !important; border: none !important; color: white !important;
+  font-size: 17px !important; font-weight: 800 !important; letter-spacing:.01em; padding: 16px !important;
+  border-radius: 16px !important; box-shadow: 0 12px 32px rgba(236,72,153,.35); transition: transform .12s, box-shadow .12s; }
+.ac-go:hover, .ac-go button:hover { transform: translateY(-1px); box-shadow: 0 16px 40px rgba(236,72,153,.45); }
+.ac-ghost { background: transparent !important; border: 1px solid var(--ac-line) !important; color: var(--ac-mute) !important;
+  border-radius: 14px !important; }
+.ac-ghost:hover { color: var(--ac-text) !important; border-color: rgba(139,92,246,.6) !important; }
+
+/* rapikan jarak & latar blok di dalam kartu */
+.block.ac-plain, .block.ac-plain > .html-container, .prose.ac-plain { background: transparent !important;
+  border: none !important; padding: 0 !important; box-shadow: none !important; min-height: 0 !important; }
+.ac-card > .styler { background: transparent !important; gap: 12px !important; }
+.ac-card .styler, .ac-card .row { background: transparent !important; }
+.ac-card .block { border-radius: 12px !important; }
+.ac-card { margin-bottom: 4px; }
+.ac-left { gap: 14px !important; }
+.ac-right { align-self: flex-start; }
+.ac-stats { margin-bottom: 18px; }
+
+/* hasil */
+.ac-empty { border: 1.5px dashed rgba(255,255,255,0.12); border-radius: 20px; padding: 70px 30px; text-align:center;
+  background: radial-gradient(500px 220px at 50% 0%, rgba(139,92,246,.10), transparent 70%); }
+.ac-empty .big { font-size: 46px; }
+.ac-empty h3 { color: var(--ac-text); font-size: 19px; margin: 10px 0 6px; font-weight:800; }
+.ac-empty p { color: var(--ac-mute); font-size: 14px; max-width: 460px; margin: 0 auto; line-height:1.6; }
+.ac-steps3 { display:flex; justify-content:center; gap:10px; margin-top:22px; flex-wrap:wrap; }
+.ac-steps3 span { padding:8px 14px; border-radius: 999px; background: rgba(255,255,255,0.05); color: var(--ac-mute);
+  font-size: 12.5px; border:1px solid var(--ac-line); }
+.ac-status { padding: 14px 16px; border-radius: 14px; background: rgba(34,211,238,0.06);
+  border: 1px solid rgba(34,211,238,0.18); }
+.ac-status p { margin: 4px 0 !important; }
+.ac-gallery { border-radius: 16px !important; }
+.ac-foot { text-align:center; color: var(--ac-mute); font-size:12.5px; margin-top: 18px; }
+.ac-foot a { color: #c4b5fd; text-decoration: none; }
+"""
+
+
+def _theme(gr):
+    t = gr.themes.Base(
+        primary_hue=gr.themes.colors.violet,
+        secondary_hue=gr.themes.colors.pink,
+        neutral_hue=gr.themes.colors.slate,
+        radius_size=gr.themes.sizes.radius_lg,
+        font=[gr.themes.GoogleFont("Plus Jakarta Sans"), "Segoe UI", "system-ui", "sans-serif"],
+        font_mono=[gr.themes.GoogleFont("JetBrains Mono"), "Consolas", "monospace"],
+    )
+    dark = dict(
+        body_background_fill="#07070d", body_text_color="#ececf4", body_text_color_subdued="#9a9ab0",
+        background_fill_primary="#11111b", background_fill_secondary="#171724",
+        block_background_fill="#11111b", block_border_color="rgba(255,255,255,0.07)", block_border_width="1px",
+        block_label_background_fill="rgba(139,92,246,0.14)", block_label_text_color="#d8ccff",
+        block_title_text_color="#ececf4", block_info_text_color="#9a9ab0",
+        border_color_primary="rgba(255,255,255,0.08)", border_color_accent="#8b5cf6",
+        input_background_fill="#171724", input_border_color="rgba(255,255,255,0.08)",
+        input_border_color_focus="#8b5cf6", input_placeholder_color="#6b6b85",
+        checkbox_background_color="#171724", checkbox_background_color_selected="#8b5cf6",
+        checkbox_border_color="rgba(255,255,255,0.18)", checkbox_label_background_fill="#171724",
+        checkbox_label_background_fill_selected="rgba(139,92,246,0.22)", checkbox_label_text_color="#ececf4",
+        checkbox_label_text_color_selected="#ffffff", checkbox_label_border_color="rgba(255,255,255,0.08)",
+        slider_color="#a78bfa", color_accent_soft="rgba(139,92,246,0.18)",
+        button_primary_background_fill="linear-gradient(135deg,#8b5cf6,#ec4899)",
+        button_primary_background_fill_hover="linear-gradient(135deg,#7c3aed,#db2777)",
+        button_primary_text_color="#ffffff", button_secondary_background_fill="#171724",
+        button_secondary_text_color="#ececf4", button_secondary_border_color="rgba(255,255,255,0.08)",
+        table_even_background_fill="#141420", table_odd_background_fill="#11111b",
+        table_border_color="rgba(255,255,255,0.06)", panel_background_fill="#11111b",
+        panel_border_color="rgba(255,255,255,0.07)", shadow_drop="none", shadow_drop_lg="none",
+        accordion_text_color="#ececf4", link_text_color="#c4b5fd",
+        stat_background_fill="linear-gradient(135deg,#8b5cf6,#ec4899)",
+        loader_color="#ec4899", error_background_fill="rgba(239,68,68,0.12)",
+    )
+    # pakai warna gelap untuk mode terang & gelap (tampilan selalu gelap)
+    import inspect
+    ok = set(inspect.signature(t.set).parameters)
+    vals = {k: v for k, v in dark.items() if k in ok}
+    vals.update({k + "_dark": v for k, v in dark.items() if k + "_dark" in ok})
+    t = t.set(**vals)
+    return t
+
+
+def hero_html(C, ver):
+    hw = C.HW
+    model, dev, _ = C.pick_whisper_setup(hw)
+    llm = C.ollama_model()
+    gpu_v = html.escape(hw["gpu_name"] or "NVIDIA") if hw["gpu"] else "Tidak ada GPU NVIDIA"
+    gpu_s = f"{hw['vram_gb']:.0f} GB VRAM · NVENC aktif" if hw["gpu"] else "Mode CPU"
+    cards = [
+        ("🧠", "Prosesor", f"{hw['cpu_threads']} thread", f"RAM {hw['ram_gb']:.0f} GB", True),
+        ("🎮", "GPU", gpu_v, gpu_s, hw["gpu"]),
+        ("🎙️", "Transkripsi", f"Whisper {model}", "di GPU (CUDA)" if dev == "cuda" else "di CPU", True),
+        ("🤖", "AI highlight", html.escape(llm) if llm else "Algoritma bawaan",
+         "Ollama aktif" if llm else "Ollama tidak berjalan", bool(llm)),
+    ]
+    stats = "".join(
+        f'<div class="ac-stat"><div class="ic">{ic}</div><div style="min-width:0">'
+        f'<div class="k">{k}</div><div class="v" title="{v}">{v}</div>'
+        f'<div class="s{"" if ok else " off"}">{"● " if ok else "○ "}{s}</div></div></div>'
+        for ic, k, v, s, ok in cards)
+    return f"""
+<div class="ac-hero">
+  <div class="ac-brand">
+    <div class="ac-logo">✂️</div>
+    <div>
+      <div class="ac-title">AutoClipper <span class="ac-pro">PRO</span></div>
+      <div class="ac-sub">Video panjang → klip pendek 9:16 siap upload. Subtitle, judul hook, caption &amp; hashtag otomatis.</div>
+    </div>
+  </div>
+  <div class="ac-badges">
+    <div class="ac-badge">💸 <b>100%</b> Gratis</div>
+    <div class="ac-badge">🔒 Offline di PC Anda</div>
+    <div class="ac-badge">🏷️ Versi <b>{html.escape(ver)}</b></div>
+  </div>
+</div>
+<div class="ac-stats">{stats}</div>
+"""
+
+
+EMPTY_HTML = """
+<div class="ac-empty">
+  <div class="big">🎬</div>
+  <h3>Klip Anda akan muncul di sini</h3>
+  <p>Tempel link atau upload video di sebelah kiri, pilih jenis video, lalu tekan
+     <b>Buat Klip Sekarang</b>. Momen terbaik dipilih otomatis.</p>
+  <div class="ac-steps3"><span>① Masukkan video</span><span>② Pilih jenis & gaya</span><span>③ Download & upload</span></div>
+</div>
+"""
+
+
+CARDS_CSS = r"""
+.ac-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap:16px; }
+.ac-clip { background: var(--ac-panel-2); border:1px solid var(--ac-line); border-radius: 18px; overflow:hidden;
+  display:flex; flex-direction:column; transition: transform .15s, border-color .15s; }
+.ac-clip:hover { transform: translateY(-2px); border-color: rgba(139,92,246,.55); }
+.ac-vid { position:relative; aspect-ratio: 9/16; background:#000; }
+.ac-vid video { width:100%; height:100%; object-fit: cover; display:block; }
+.ac-rank { position:absolute; top:10px; left:10px; width:30px; height:30px; border-radius:10px; display:grid;
+  place-items:center; font-weight:800; font-size:13px; color:#fff; background: rgba(0,0,0,.55); backdrop-filter: blur(6px);
+  border:1px solid rgba(255,255,255,.15); pointer-events:none; }
+.ac-score { position:absolute; top:10px; right:10px; padding:5px 10px; border-radius:999px; font-weight:800; font-size:12px;
+  color:#fff; background: var(--ac-grad); box-shadow: 0 6px 16px rgba(236,72,153,.35); pointer-events:none; }
+.ac-score.mid { background: linear-gradient(135deg,#6366f1,#8b5cf6); box-shadow:none; }
+.ac-info { padding: 12px 13px 13px; display:flex; flex-direction:column; gap:7px; flex:1; }
+.ac-ttl { color: var(--ac-text); font-weight: 800; font-size: 14px; line-height: 1.35; }
+.ac-meta { color: var(--ac-mute); font-size: 12px; display:flex; gap:10px; flex-wrap:wrap; }
+.ac-tags { color: #c4b5fd; font-size: 12px; line-height:1.5; }
+.ac-acts { display:flex; gap:8px; margin-top:auto; padding-top:4px; }
+.ac-btn { flex:1; text-align:center; white-space:nowrap; padding: 8px 6px; border-radius: 10px; font-size: 12.5px; font-weight: 700;
+  text-decoration:none !important; cursor:pointer; border:1px solid var(--ac-line); color: var(--ac-text) !important;
+  background: rgba(255,255,255,0.04); transition: all .12s; }
+.ac-btn:hover { border-color: rgba(139,92,246,.7); background: rgba(139,92,246,.15); }
+.ac-btn.pri { background: var(--ac-grad); border:none; color:#fff !important; }
+"""
+
+
+def file_url(path):
+    import gradio as gr
+    from urllib.parse import quote
+    major = int(str(gr.__version__).split(".")[0])
+    prefix = "/gradio_api/file=" if major >= 5 else "/file="
+    return prefix + quote(str(path).replace("\\", "/"), safe="/:")
+
+
+def cards_html(gal, rows):
+    from pathlib import Path
+    cards = []
+    for i, (path, _cap) in enumerate(gal):
+        r = rows[i] if i < len(rows) else ["", i + 1, Path(path).stem, "", "", "-", ""]
+        _, num, title, start, dur, score, tags = (list(r) + [""] * 7)[:7]
+        cap_file = Path(path).with_suffix(".txt")
+        try:
+            caption = cap_file.read_text(encoding="utf-8").strip()
+        except Exception:
+            caption = str(title)
+        url = file_url(path)
+        sc_cls = "ac-score" + ("" if isinstance(score, int) and score >= 85 else " mid")
+        sc_txt = f"🔥 {score}" if isinstance(score, int) else "✂️ manual"
+        cards.append(f"""
+<div class="ac-clip">
+  <div class="ac-vid">
+    <video src="{url}#t=0.6" controls preload="metadata" playsinline></video>
+    <div class="ac-rank">{html.escape(str(num))}</div><div class="{sc_cls}">{sc_txt}</div>
+  </div>
+  <div class="ac-info">
+    <div class="ac-ttl">{html.escape(str(title))}</div>
+    <div class="ac-meta"><span>⏱ {html.escape(str(dur))}</span><span>▶ mulai {html.escape(str(start))}</span></div>
+    <div class="ac-tags">{html.escape(str(tags))}</div>
+    <div class="ac-acts">
+      <a class="ac-btn pri" href="{url}" download="{html.escape(Path(path).name)}">⬇ Download</a>
+      <span class="ac-btn" data-c="{html.escape(caption, quote=True)}"
+        onclick="navigator.clipboard.writeText(this.dataset.c);this.innerText='✓ Disalin';setTimeout(()=>this.innerText='📋 Caption',1500)">📋 Caption</span>
+    </div>
+  </div>
+</div>""")
+    return f'<div class="ac-grid">{"".join(cards)}</div>'
+
+
+def step(n, title, hint=""):
+    return f'<div class="ac-step"><i>{n}</i>{title}{f"<small>{hint}</small>" if hint else ""}</div>'
+
+
+def build(C):
+    import gradio as gr
+    import warnings
+    import inspect
+
+    def run(urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook, silence,
+            ai, wm, manual, progress=gr.Progress()):
+        opts = dict(content=content, game=game, game_voice=gvoice, n_clips=n, min_len=mn, max_len=mx,
+                    language=lang, crop=crop, subtitles=subs,
+                    sub_style=style, sub_size=size, sub_pos=pos, hook_title=hook, remove_silence=silence,
+                    ai_mode=ai, whisper=wm, manual=manual or "")
+        try:
+            gal, rows, files, log = C.process(urls, upload, opts, progress)
+        except Exception as e:
+            raise gr.Error(str(e)[:600])
+        zips = [f for f in files if str(f).lower().endswith(".zip")]
+        return (gr.update(visible=False), gr.update(value=cards_html(gal, rows), visible=True),
+                gr.update(value=zips or files, visible=True), gr.update(value=log, visible=True))
+
+    vf = C.APP_DIR / ".version"
+    ver = vf.read_text().strip()[:7] if vf.exists() else "lokal"
+    theme = _theme(gr)
+    in_launch = "theme" in inspect.signature(gr.Blocks.launch).parameters
+    kw = {} if in_launch else {"theme": theme, "css": CSS + CARDS_CSS}
+    force_dark = "() => { document.body.classList.add('dark'); document.documentElement.classList.add('dark'); }"
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        demo = gr.Blocks(title="AutoClipper PRO", js=force_dark, **kw)
+
+    with demo:
+        gr.HTML(hero_html(C, ver), elem_classes="ac-plain")
+        with gr.Row(equal_height=False):
+            # ---------------- kiri: pengaturan ----------------
+            with gr.Column(scale=5, min_width=380, elem_classes="ac-left"):
+                with gr.Group(elem_classes="ac-card"):
+                    gr.HTML(elem_classes="ac-plain", value=step(1, "Sumber video", "link atau file, boleh banyak"))
+                    with gr.Tabs():
+                        with gr.Tab("🔗 Link"):
+                            urls = gr.Textbox(show_label=False, lines=3, container=False,
+                                              placeholder="Tempel link YouTube / TikTok / Instagram / Twitch...\n"
+                                                          "Satu link per baris")
+                        with gr.Tab("📁 Upload file"):
+                            upload = gr.File(show_label=False, file_types=["video"], type="filepath",
+                                             file_count="multiple", height=130)
+                with gr.Group(elem_classes="ac-card"):
+                    gr.HTML(elem_classes="ac-plain", value=step(2, "Jenis video"))
+                    content = gr.Radio(["🎙️ Podcast / bicara", "🕹️ Streaming game", "🎮 Game (ML, PUBG, GTA, FF)"],
+                                       value="🎙️ Podcast / bicara", show_label=False, container=False,
+                                       elem_classes="ac-tiles")
+                    with gr.Row(visible=False) as game_box:
+                        game = gr.Dropdown(list(C.GAME_LIST), value="Mobile Legends", label="Nama game",
+                                           allow_custom_value=True, scale=2)
+                        gvoice = gr.Checkbox(value=True, label="Deteksi announcer & teriakan", scale=2,
+                                             info="Savage, Maniac, Winner Winner...")
+                with gr.Group(elem_classes="ac-card"):
+                    gr.HTML(elem_classes="ac-plain", value=step(3, "Klip", "jumlah & durasi"))
+                    n = gr.Slider(1, 20, value=5, step=1, label="Jumlah klip per video")
+                    with gr.Row():
+                        mn = gr.Slider(10, 120, value=25, step=5, label="Durasi min (detik)")
+                        mx = gr.Slider(15, 180, value=60, step=5, label="Durasi maks (detik)")
+                with gr.Group(elem_classes="ac-card"):
+                    gr.HTML(elem_classes="ac-plain", value=step(4, "Gaya video"))
+                    crop = gr.Dropdown(["Otomatis (disarankan)", "Ikuti wajah (9:16)", "Tengah (9:16)",
+                                        "Blur background (video utuh)", "Gameplay kotak tengah + blur",
+                                        "Facecam + gameplay (streamer)", "Asli (tanpa crop)"],
+                                       value="Otomatis (disarankan)", label="Layout",
+                                       info="Otomatis: facecam di atas + gameplay di bawah · ikuti wajah · "
+                                            "gameplay di tengah")
+                    with gr.Row():
+                        hook = gr.Checkbox(value=True, label="Judul hook di awal")
+                        silence = gr.Checkbox(value=True, label="Hapus jeda hening")
+                        subs = gr.Checkbox(value=True, label="Subtitle otomatis")
+                    with gr.Row():
+                        style = gr.Dropdown(list(C.SUB_STYLES), value="Kuning (TikTok)", label="Warna subtitle")
+                        size = gr.Dropdown(list(C.SUB_SIZES), value="Sedang", label="Ukuran")
+                        pos = gr.Dropdown(["Bawah", "Tengah", "Atas"], value="Bawah", label="Posisi")
+                    with gr.Accordion("⚙️ Pengaturan lanjutan", open=False):
+                        with gr.Row():
+                            lang = gr.Dropdown(["Otomatis", "id", "en", "ms", "jv", "su", "ja", "ko", "ar", "zh", "es"],
+                                               value="Otomatis", label="Bahasa video")
+                            wm = gr.Dropdown(["Otomatis", "tiny", "base", "small", "medium", "large-v3-turbo",
+                                              "large-v3"], value="Otomatis", label="Model Whisper")
+                        ai = gr.Radio(["Otomatis", "AI lokal (Ollama)", "Algoritma bawaan"], value="Otomatis",
+                                      label="Pemilih momen")
+                        manual = gr.Textbox(label="Rentang manual (opsional, 1 video)", lines=2,
+                                            placeholder="1:20-2:05 Judul klip\n10:00-10:45")
+                btn = gr.Button("✨  Buat Klip Sekarang", variant="primary", size="lg", elem_classes="ac-go")
+                folder_btn = gr.Button("📂  Buka folder hasil", size="sm", elem_classes="ac-ghost")
+
+            # ---------------- kanan: hasil ----------------
+            with gr.Column(scale=7, min_width=420, elem_classes="ac-right"):
+                with gr.Group(elem_classes="ac-card"):
+                    gr.HTML(elem_classes="ac-plain", value=step("★", "Hasil klip"))
+                    empty = gr.HTML(EMPTY_HTML, elem_classes="ac-plain")
+                    status = gr.Markdown(visible=False, elem_classes="ac-status")
+                    gallery = gr.HTML(visible=False, elem_classes="ac-plain")
+                    files = gr.File(label="Download semua (ZIP: klip + caption)", file_count="multiple",
+                                    visible=False)
+        gr.HTML('<div class="ac-foot">AutoClipper PRO · open-source (yt-dlp, faster-whisper, FFmpeg, OpenCV, Ollama) · '
+                '<a href="https://github.com/irhamsotong-maker/AutoClipper" target="_blank">GitHub</a></div>')
+
+        names = {"🎙️ Podcast / bicara": "Podcast / bicara", "🕹️ Streaming game": "Streaming game (ngobrol + main)",
+                 "🎮 Game (ML, PUBG, GTA, FF)": "Game (ML, PUBG, GTA, FF, dll.)"}
+
+        def on_content(c):
+            c = names.get(c, c)
+            g = c.startswith("Game")
+            st = c.startswith("Streaming")
+            return (gr.update(visible=g or st), gr.update(value="Otomatis (disarankan)"),
+                    gr.update(value=not g, interactive=not g),
+                    gr.update(value=15 if g else (20 if st else 25)), gr.update(value=45 if g else 60))
+
+        def run_wrap(urls, upload, content, *rest, progress=gr.Progress()):
+            return run(urls, upload, names.get(content, content), *rest, progress=progress)
+
+        content.change(on_content, content, [game_box, crop, silence, mn, mx])
+        btn.click(None, None, None,
+                  js="() => { const el = document.querySelector('.ac-right');"
+                     " if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); }")
+        btn.click(run_wrap, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos,
+                             hook, silence, ai, wm, manual],
+                  [empty, gallery, files, status])
+        folder_btn.click(C.open_folder, None, None)
+
+    demo._ac_launch = {"theme": theme, "css": CSS + CARDS_CSS} if in_launch else {}
+    return demo

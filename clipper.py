@@ -407,24 +407,29 @@ def heuristic_highlights(segments, n_clips, min_len, max_len, energy, action=Non
     scored = sorted(((score_window(segments, i, j, energy, action, duration), i, j) for i, j in cands),
                     reverse=True)
     hi, lo = scored[0][0], scored[-1][0]
-    chosen = []
+    chosen, picked = [], []
     for sc, i, j in scored:
         s, e = segments[i]["start"], segments[j]["end"]
         if fits(s, e, chosen):
             pct = 100 if hi == lo else int(40 + 59 * (sc - lo) / (hi - lo))
-            chosen.append({"start": s, "end": e, "title": smart_title(segments[i:j + 1]), "score": pct})
+            chosen.append({"start": s, "end": e, "title": "", "score": pct})
+            picked.append((sc, i, j, chosen[-1]))
         if len(chosen) >= n_clips:
             break
+    used = set()
+    for sc, i, j, c in picked:  # klip terbaik memilih judul lebih dulu
+        c["title"] = smart_title(segments[i:j + 1], avoid=used)
     return chosen
 
 
-def smart_title(segs, max_words=7):
-    """Judul hook tanpa AI: ambil kalimat paling 'menarik' di klip, potong rapi di batas kata."""
+def smart_title(segs, max_words=7, avoid=None):
+    """Judul hook tanpa AI: ambil kalimat paling 'menarik' di klip, potong rapi di batas kata.
+    Kalimat di 'avoid' (sudah dipakai klip lain) dilewati supaya judul tidak kembar."""
     best, best_sc = None, -1e9
     for k, sg in enumerate(segs):
         t = sg["text"].strip()
         lw = t.lower()
-        if not t:
+        if not t or (avoid is not None and t in avoid):
             continue
         sc = (2.0 * sum(lw.count(h) for h in HOOK_WORDS) + 1.5 * t.count("?") + 1.2 * t.count("!")
               - 3.0 * sum(lw.count(x) for x in INTRO_OUTRO) - 0.3 * k)
@@ -435,6 +440,8 @@ def smart_title(segs, max_words=7):
             best, best_sc = t, sc
     if not best:
         return "Momen seru"
+    if avoid is not None:
+        avoid.add(best)
     words = re.sub(r"\s+", " ", best).split(" ")
     # potong di tanda baca pertama kalau kalimatnya panjang
     out = []
@@ -1251,105 +1258,11 @@ GAME_LIST = ["Mobile Legends", "PUBG Mobile", "Free Fire", "GTA V", "Valorant", 
 
 
 def build_ui():
-    import gradio as gr
-
-    def run(urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook, silence,
-            ai, wm, manual, progress=gr.Progress()):
-        opts = dict(content=content, game=game, game_voice=gvoice, n_clips=n, min_len=mn, max_len=mx,
-                    language=lang, crop=crop, subtitles=subs,
-                    sub_style=style, sub_size=size, sub_pos=pos, hook_title=hook, remove_silence=silence,
-                    ai_mode=ai, whisper=wm, manual=manual or "")
-        try:
-            return process(urls, upload, opts, progress)
-        except Exception as e:
-            raise gr.Error(str(e)[:600])
-
-    vf = APP_DIR / ".version"
-    ver = vf.read_text().strip()[:7] if vf.exists() else "lokal"
-    import inspect
-    theme = gr.themes.Soft()
-    in_launch = "theme" in inspect.signature(gr.Blocks.launch).parameters
-    blocks_kw = {} if in_launch else {"theme": theme}
-    import warnings
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        demo = gr.Blocks(title="AutoClipper PRO", **blocks_kw)
-    with demo:
-        gr.Markdown("# ✂️ AutoClipper PRO\nTempel link atau upload video → otomatis jadi klip pendek 9:16 "
-                    "dengan subtitle, judul hook, caption & hashtag. Gratis & berjalan di komputer Anda sendiri.")
-        gr.Markdown(hardware_summary() + f" · Versi: `{ver}`")
-        with gr.Row():
-            with gr.Column(scale=1):
-                urls = gr.Textbox(label="Link video (boleh banyak, satu per baris)", lines=3,
-                                  placeholder="https://www.youtube.com/watch?v=...\nhttps://www.tiktok.com/...")
-                upload = gr.File(label="...atau upload file video (boleh banyak)", file_types=["video"],
-                                 type="filepath", file_count="multiple")
-                content = gr.Radio(["Podcast / bicara", "Streaming game (ngobrol + main)",
-                                    "Game (ML, PUBG, GTA, FF, dll.)"],
-                                   value="Podcast / bicara", label="Jenis video",
-                                   info="Live/rekaman main game sambil ngobrol → pilih Streaming game")
-                with gr.Group(visible=False) as game_box:
-                    game = gr.Dropdown(list(GAME_LIST), value="Mobile Legends", label="Game",
-                                       allow_custom_value=True)
-                    gvoice = gr.Checkbox(value=True, label="(Mode Game) Deteksi suara announcer/streamer "
-                                         "(Savage, Maniac, Winner Winner, teriakan) + subtitle")
-                n = gr.Slider(1, 20, value=5, step=1, label="Jumlah klip per video")
-                with gr.Row():
-                    mn = gr.Slider(10, 120, value=25, step=5, label="Durasi min (detik)")
-                    mx = gr.Slider(15, 180, value=60, step=5, label="Durasi maks (detik)")
-                crop = gr.Radio(["Otomatis (disarankan)", "Ikuti wajah (9:16)", "Tengah (9:16)",
-                                 "Blur background (video utuh)", "Gameplay kotak tengah + blur",
-                                 "Facecam + gameplay (streamer)", "Asli (tanpa crop)"],
-                                value="Otomatis (disarankan)", label="Format video",
-                                info="Otomatis: facecam di atas + gameplay di bawah kalau ada facecam, "
-                                     "ikuti wajah untuk video orang bicara, selain itu gameplay di tengah")
-                with gr.Row():
-                    hook = gr.Checkbox(value=True, label="Judul hook di 4 detik awal")
-                    silence = gr.Checkbox(value=True, label="Hapus jeda hening (jump cut)",
-                                          info="Hanya bagian yang benar-benar sepi; suara game tetap ada")
-                with gr.Accordion("🎨 Subtitle", open=False):
-                    subs = gr.Checkbox(value=True, label="Subtitle otomatis kata per kata")
-                    style = gr.Dropdown(list(SUB_STYLES), value="Kuning (TikTok)", label="Warna sorotan")
-                    with gr.Row():
-                        size = gr.Radio(list(SUB_SIZES), value="Sedang", label="Ukuran")
-                        pos = gr.Radio(["Bawah", "Tengah", "Atas"], value="Bawah", label="Posisi")
-                with gr.Accordion("⚙️ Pengaturan lanjutan", open=False):
-                    lang = gr.Dropdown(["Otomatis", "id", "en", "ms", "jv", "su", "ja", "ko", "ar", "zh", "es"],
-                                       value="Otomatis", label="Bahasa video")
-                    ai = gr.Radio(["Otomatis", "AI lokal (Ollama)", "Algoritma bawaan"], value="Otomatis",
-                                  label="Pemilih highlight")
-                    wm = gr.Dropdown(["Otomatis", "tiny", "base", "small", "medium", "large-v3-turbo", "large-v3"],
-                                     value="Otomatis", label="Model Whisper (makin besar makin akurat tapi lambat)")
-                    manual = gr.Textbox(label="Rentang manual (opsional, 1 video saja)", lines=3,
-                                        placeholder="1:20-2:05 Judul klip pertama\n10:00-10:45")
-                btn = gr.Button("🚀 Buat Klip", variant="primary", size="lg")
-                folder_btn = gr.Button("📂 Buka folder hasil")
-            with gr.Column(scale=2):
-                gallery = gr.Gallery(label="Hasil klip", columns=3, height=560, object_fit="contain")
-                table = gr.Dataframe(headers=["Video", "#", "Judul", "Mulai", "Durasi", "Skor viral", "Hashtag"],
-                                     label="Daftar klip", interactive=False, wrap=True)
-                files = gr.File(label="Unduh (klip + caption .txt + ZIP semuanya)", file_count="multiple")
-                status = gr.Markdown()
-        def on_content(c):
-            g = c.startswith("Game")
-            st = c.startswith("Streaming")
-            return (gr.update(visible=g or st),
-                    gr.update(value="Otomatis (disarankan)"),
-                    gr.update(value=not g, interactive=not g),
-                    gr.update(value=15 if g else (20 if st else 25)),
-                    gr.update(value=45 if g else 60))
-
-        content.change(on_content, content, [game_box, crop, silence, mn, mx])
-        btn.click(run, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook,
-                        silence, ai, wm, manual],
-                  [gallery, table, files, status])
-        folder_btn.click(open_folder, None, None)
-    demo._ac_theme = theme if in_launch else None
-    return demo
+    import ui
+    return ui.build(sys.modules[__name__])
 
 
 if __name__ == "__main__":
     print(hardware_summary().replace("**", ""))
     ui = build_ui()
-    kw = {"theme": ui._ac_theme} if getattr(ui, "_ac_theme", None) else {}
-    ui.queue().launch(inbrowser=True, allowed_paths=[str(WORK_DIR)], **kw)
+    ui.queue().launch(inbrowser=True, allowed_paths=[str(WORK_DIR)], **getattr(ui, "_ac_launch", {}))
