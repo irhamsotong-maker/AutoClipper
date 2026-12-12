@@ -26,6 +26,8 @@ os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 APP_DIR = Path(__file__).resolve().parent
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))  # supaya ui.py, scene.py, faces.py, game_mode.py selalu ditemukan
 WORK_DIR = APP_DIR / "hasil"
 CACHE_DIR = WORK_DIR / "_cache"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
