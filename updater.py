@@ -32,7 +32,14 @@ def read_config():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                cfg[k.strip().upper()] = v.strip()
+                k, v = k.strip().upper(), v.strip()
+                # abaikan baris contoh (USERNAME) kalau sudah ada REPO yang benar
+                if k == "REPO" and "USERNAME" in v.upper() and cfg.get("REPO"):
+                    continue
+                if k == "REPO" and cfg.get("REPO") and "USERNAME" in cfg["REPO"].upper():
+                    cfg[k] = v
+                    continue
+                cfg[k] = v
     return cfg
 
 
