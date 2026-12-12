@@ -1,0 +1,79 @@
+AUTOCLIPPER PRO - Clipper video gratis & offline
+=============================================
+
+CARA PAKAI
+1. Ekstrak (extract) ZIP ini ke folder mana saja, misalnya Documents\AutoClipper.
+2. Klik dua kali START.bat.
+   - Pertama kali: otomatis memasang Python (kalau belum ada) dan komponen yang dibutuhkan.
+     Butuh internet dan beberapa menit. Berikutnya langsung jalan.
+3. Browser akan terbuka sendiri (http://127.0.0.1:7860).
+4. Tempel link video (YouTube/TikTok/Instagram/dll.) ATAU upload file video, lalu klik "Buat Klip".
+5. Hasil klip (MP4 9:16 + subtitle) muncul di layar dan tersimpan di folder "hasil".
+
+FITUR PRO
+- Banyak video sekaligus: tempel beberapa link (satu per baris) atau upload beberapa file.
+- Tracking wajah dinamis: crop 9:16 bergeser halus mengikuti pembicara, tidak goyang.
+- Hapus jeda hening (jump cut): bagian diam otomatis dipotong, klip lebih padat & cepat.
+- Judul hook di 4 detik pertama (kotak putih di atas video) untuk menahan penonton.
+- Subtitle kata per kata: 5 pilihan warna, 3 ukuran, posisi bawah/tengah/atas.
+- Caption + hashtag otomatis untuk tiap klip (file .txt di samping video + semua_caption.txt).
+- Skor viral 0-100 untuk tiap klip.
+- Rentang manual: tulis misal "1:20-2:05 Judul" kalau ingin memilih bagian sendiri.
+- Cache: link/video yang sama tidak diunduh & ditranskripsi ulang, jadi mencoba
+  setelan lain jauh lebih cepat.
+- AI lokal (Ollama) membaca video panjang per bagian, jadi video 1-3 jam pun bisa.
+- Tombol "Buka folder hasil".
+
+MODE GAME (Mobile Legends, PUBG, GTA, Free Fire, Valorant, dll.)
+- Pilih "Jenis video: Game" lalu pilih nama game-nya.
+- Momen seru dicari dari: suara aksi (tembakan, ledakan, skill, teamfight), gerakan layar,
+  dan suara announcer/streamer (Savage, Maniac, Triple Kill, Wiped Out, Winner Winner Chicken
+  Dinner, Booyah, Headshot, Wasted, teriakan "anjir", "gila", dll.).
+- Klip dimulai ~4 detik sebelum aksi (build-up) dan selesai setelah aksi reda.
+- Judul otomatis sesuai momen (contoh: "SAVAGE!") + hashtag khusus game tersebut.
+- Layout:
+    * Gameplay kotak tengah + blur : gameplay besar di tengah, HUD tetap terlihat (default game).
+    * Facecam + gameplay (streamer): facecam otomatis dideteksi -> di atas, gameplay di bawah.
+    * Blur background             : seluruh layar game ditampilkan utuh.
+- Matikan "Deteksi suara announcer/streamer" kalau video tanpa suara orang supaya lebih cepat.
+
+MENYESUAIKAN DENGAN SPEK KOMPUTER (otomatis)
+- Ada GPU NVIDIA  -> transkripsi pakai GPU (model large-v3-turbo / medium / small sesuai VRAM)
+                     dan render pakai NVENC (cepat).
+- Tanpa GPU NVIDIA -> transkripsi pakai CPU (model small / base / tiny sesuai RAM & jumlah core),
+                     render pakai x264.
+- Kalau GPU bermasalah, aplikasi otomatis pindah ke CPU.
+- Spek yang terdeteksi ditampilkan di bagian atas aplikasi. Model bisa diganti manual di
+  "Pengaturan lanjutan".
+
+PEMILIHAN MOMEN TERBAIK
+- Jika Ollama sedang berjalan dan ada model terpasang (misal: ollama pull qwen2.5:7b),
+  AI lokal yang memilih momen paling viral + membuat judul.
+- Jika tidak, dipakai algoritma bawaan: kalimat hook, pertanyaan, kepadatan bicara,
+  energi suara; bagian yang hening/membosankan dilewati.
+- Klip selalu dipotong di batas kalimat, jadi tidak terpotong di tengah kata.
+
+FORMAT
+- Ikuti wajah (9:16): crop vertikal mengikuti posisi wajah pembicara.
+- Tengah (9:16): crop vertikal di tengah.
+- Blur background: video utuh di tengah, latar blur (cocok untuk video banyak orang/teks).
+- Asli: tanpa crop.
+
+TIPS
+- Video pertama akan lebih lama karena model transkripsi diunduh sekali (75 MB - 1,6 GB).
+- Kalau download YouTube gagal, tutup lalu jalankan START.bat lagi (yt-dlp otomatis di-update).
+- Hanya gunakan untuk video milik sendiri atau yang Anda punya izin untuk diedit/diunggah ulang.
+
+SHORTCUT & AUTO-UPDATE
+- Saat START.bat pertama kali dijalankan, shortcut "AutoClipper" otomatis dibuat di Desktop.
+- Setiap kali shortcut diklik, aplikasi mengecek update di GitHub, memasangnya, lalu terbuka.
+  Folder "hasil", ".venv", dan file config.txt tidak pernah ditimpa.
+- Atur repo di config.txt:  REPO=username-anda/AutoClipper   (repo harus PUBLIC)
+
+MENGUPLOAD KE REPO GITHUB BARU (sekali saja)
+1. Buat repo baru di github.com (Public), misal "AutoClipper".
+2. Edit config.txt -> REPO=username-anda/AutoClipper
+3. Upload semua file di folder ini KECUALI .venv dan hasil
+   (lewat tombol "Add file > Upload files" di GitHub, atau git push - .gitignore sudah disiapkan).
+4. Setiap kali Anda push perubahan ke repo, semua komputer yang memakai AutoClipper
+   otomatis mendapat versi terbaru saat shortcut diklik.

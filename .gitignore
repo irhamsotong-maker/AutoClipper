@@ -1,0 +1,6 @@
+.venv/
+hasil/
+__pycache__/
+.version
+START.bat.new
+*.pyc

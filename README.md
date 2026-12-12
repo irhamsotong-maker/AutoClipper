@@ -1,0 +1,17 @@
+# ✂️ AutoClipper PRO
+
+Aplikasi clipper video **gratis & offline** untuk Windows. Tempel link (YouTube, TikTok, Instagram, dll.) atau upload video → otomatis jadi klip pendek vertikal 9:16 dengan subtitle, judul hook, caption & hashtag.
+
+## Cara pakai
+1. Klik **Code → Download ZIP**, lalu ekstrak.
+2. Klik dua kali **`START.bat`** (pertama kali akan memasang komponen otomatis).
+3. Setelah itu cukup buka lewat shortcut **AutoClipper** di Desktop — update dari repo ini dipasang otomatis.
+
+## Fitur
+- Podcast/bicara: pemilihan momen otomatis (AI lokal Ollama atau algoritma bawaan), tracking wajah, hapus jeda hening, subtitle kata per kata.
+- **Mode Game** (Mobile Legends, PUBG, GTA, Free Fire, Valorant): deteksi momen dari suara aksi, gerakan layar, dan announcer ("Savage", "Maniac", "Winner Winner Chicken Dinner").
+- Layout: ikuti wajah, blur background, gameplay kotak tengah, facecam + gameplay.
+- Menyesuaikan spek komputer otomatis (GPU NVIDIA atau CPU).
+- Banyak video sekaligus, rentang manual, cache, auto-update.
+
+Panduan lengkap: [`BACA SAYA.txt`](BACA%20SAYA.txt)

@@ -1,0 +1,8 @@
+# Pengaturan auto-update AutoClipper
+# Isi REPO dengan repo GitHub Anda (harus PUBLIC), contoh:
+#   REPO=budi123/AutoClipper
+# atau tempel link lengkapnya: REPO=https://github.com/budi123/AutoClipper
+REPO=irhamsotong-maker/AutoClipper
+BRANCH=main
+# Ubah ke "tidak" untuk mematikan auto-update
+AUTO_UPDATE=ya
