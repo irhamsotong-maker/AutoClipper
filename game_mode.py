@@ -316,3 +316,38 @@ def facecam_box(video, w, h, duration, cv2_face):
     x = int(min(max(0, cx - cw / 2), w - cw))
     y = int(min(max(0, cy - ch / 2), h - ch))
     return x, y, int(cw) // 2 * 2, int(ch) // 2 * 2
+
+
+def loudness_track(ffmpeg, video, cdir, no_window, step=0.1):
+    """Kenyaringan (dB) tiap 0,1 detik, untuk 'hapus jeda' yang hanya membuang bagian benar-benar hening."""
+    cfile = Path(cdir) / "loudness.npy"
+    if cfile.exists():
+        return np.load(cfile)
+    sr = 8000
+    per = int(sr * step)
+    p = _ffmpeg_pipe(ffmpeg, ["-i", str(video), "-vn", "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"], no_window)
+    out = []
+    while True:
+        raw = p.stdout.read(per * 600 * 2)
+        if not raw:
+            break
+        a = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768.0
+        n = len(a) // per
+        if n == 0:
+            break
+        blk = a[: n * per].reshape(n, per)
+        out.append(20 * np.log10(np.sqrt((blk ** 2).mean(axis=1)) + 1e-6))
+    p.stdout.close()
+    p.wait()
+    db = np.concatenate(out) if out else np.zeros(1, dtype="float32")
+    np.save(cfile, db.astype("float32"))
+    return db
+
+
+def quiet_mask(db):
+    """True = hening. Ambang menyesuaikan dengan noise dasar video."""
+    if len(db) < 10:
+        return np.zeros(len(db), dtype=bool)
+    floor = np.percentile(db, 10)
+    thr = min(max(floor + 8.0, -50.0), -28.0)
+    return db < thr

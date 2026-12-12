@@ -304,6 +304,16 @@ HOOK_WORDS = [
     "million", "crazy", "insane", "truth", "actually", "imagine", "key", "problem", "story",
 ]
 
+INTRO_OUTRO = [
+    "sebelum kita mulai", "sebelum mulai", "absen", "halo guys", "halo semua", "hai guys", "selamat datang",
+    "welcome back", "welcome to", "kembali lagi", "jangan lupa subscribe", "subscribe", "like dan share",
+    "like, share", "nyalakan lonceng", "follow", "sampai jumpa", "terima kasih sudah menonton",
+    "makasih yang udah nonton", "see you", "bye bye", "dadah", "sekian", "cek mic", "tes mic",
+    "kedengeran gak", "kedengaran nggak", "kita mulai aja", "langsung aja kita", "live hari ini",
+]
+TITLE_FILLER = set("""kalo kalau dan yang terus tapi jadi itu ini aja nah ya kan sih dong deh lah tuh nih
+gitu gini oke ok udah sama di ke dari buat untuk karena soalnya pokoknya kayak like and the to so but""".split())
+
 STOPWORDS = set("""yang dan di ke dari ini itu untuk dengan ada tidak saya kita kami kalian kamu dia mereka
 akan sudah bisa juga atau karena jadi kalau pada dalam adalah seperti lebih sangat banyak sekali
 oke baik terus lagi saja aja nya ya kan sih dong deh nah tapi namun agar supaya bahwa hanya masih
@@ -342,7 +352,7 @@ def candidate_windows(segments, min_len, max_len):
     return cands
 
 
-def score_window(segments, i, j, energy):
+def score_window(segments, i, j, energy, action=None, duration=0.0):
     text = " ".join(s["text"] for s in segments[i:j + 1])
     low = text.lower()
     start, end = segments[i]["start"], segments[j]["end"]
@@ -360,30 +370,85 @@ def score_window(segments, i, j, energy):
         a, b = int(start), max(int(start) + 1, int(end))
         en = float(energy[a:b].mean()) if a < len(energy) else 0.0
     gaps = sum(max(0, segments[k + 1]["start"] - segments[k]["end"]) for k in range(i, j))
-    return (1.2 * min(density, 4.0) + 0.6 * hooks / (L / 30) + 0.5 * punct / (L / 30)
-            + 0.1 * min(nums, 10) + 1.0 * hook_open + 0.5 * ends_clean + 0.8 * en - 0.15 * gaps)
+    sc = (1.2 * min(density, 4.0) + 0.6 * hooks / (L / 30) + 0.5 * punct / (L / 30)
+          + 0.1 * min(nums, 10) + 1.0 * hook_open + 0.5 * ends_clean + 0.8 * en - 0.15 * gaps)
+    if action is not None and len(action):
+        # streaming game: aksi di layar/suara game ikut dinilai, jeda bicara tidak dihukum
+        a, b = int(start / 0.5), max(int(start / 0.5) + 1, int(end / 0.5))
+        seg = action[a:b] if a < len(action) else action[-1:]
+        sc += 0.9 * float(seg.mean()) + 0.5 * float(seg.max()) + 0.12 * gaps
+    # hindari pembukaan (salam, absen, cek mic) dan penutup (subscribe, sampai jumpa)
+    sc -= 1.5 * sum(low.count(k) for k in INTRO_OUTRO)
+    if duration > 300:
+        if start < max(60.0, 0.03 * duration):
+            sc -= 1.2
+        if end > duration - max(45.0, 0.03 * duration):
+            sc -= 1.0
+    return sc
 
 
-def heuristic_highlights(segments, n_clips, min_len, max_len, energy):
+def fits(s, e, chosen):
+    """Boleh dipilih kalau tidak tumpang tindih terlalu banyak dengan klip lain (maks 2,5 dtk)."""
+    for c in chosen:
+        ov = min(e, c["end"]) - max(s, c["start"])
+        if ov > min(2.5, 0.12 * (e - s), 0.12 * (c["end"] - c["start"])):
+            return False
+    return True
+
+
+def heuristic_highlights(segments, n_clips, min_len, max_len, energy, action=None, duration=0.0):
     cands = candidate_windows(segments, min_len, max_len)
     if not cands:
         if not segments:
             return []
         s0 = segments[0]["start"]
         return [{"start": s0, "end": min(segments[-1]["end"], s0 + max_len),
-                 "title": make_title(segments[0]["text"]), "score": 50}]
-    scored = sorted(((score_window(segments, i, j, energy), i, j) for i, j in cands), reverse=True)
+                 "title": smart_title(segments[:3]), "score": 50}]
+    scored = sorted(((score_window(segments, i, j, energy, action, duration), i, j) for i, j in cands),
+                    reverse=True)
     hi, lo = scored[0][0], scored[-1][0]
     chosen = []
     for sc, i, j in scored:
         s, e = segments[i]["start"], segments[j]["end"]
-        if all(e <= c["start"] or s >= c["end"] for c in chosen):
-            txt = " ".join(x["text"] for x in segments[i:j + 1])
+        if fits(s, e, chosen):
             pct = 100 if hi == lo else int(40 + 59 * (sc - lo) / (hi - lo))
-            chosen.append({"start": s, "end": e, "title": make_title(txt), "score": pct})
+            chosen.append({"start": s, "end": e, "title": smart_title(segments[i:j + 1]), "score": pct})
         if len(chosen) >= n_clips:
             break
     return chosen
+
+
+def smart_title(segs, max_words=7):
+    """Judul hook tanpa AI: ambil kalimat paling 'menarik' di klip, potong rapi di batas kata."""
+    best, best_sc = None, -1e9
+    for k, sg in enumerate(segs):
+        t = sg["text"].strip()
+        lw = t.lower()
+        if not t:
+            continue
+        sc = (2.0 * sum(lw.count(h) for h in HOOK_WORDS) + 1.5 * t.count("?") + 1.2 * t.count("!")
+              - 3.0 * sum(lw.count(x) for x in INTRO_OUTRO) - 0.3 * k)
+        n = len(t.split())
+        if 3 <= n <= 14:
+            sc += 1.0
+        if sc > best_sc:
+            best, best_sc = t, sc
+    if not best:
+        return "Momen seru"
+    words = re.sub(r"\s+", " ", best).split(" ")
+    # potong di tanda baca pertama kalau kalimatnya panjang
+    out = []
+    for w in words:
+        out.append(w)
+        if len(out) >= 3 and w.endswith((".", "!", "?")):
+            break
+        if len(out) >= max_words:
+            break
+    while len(out) > 2 and out[-1].strip(",.;:!?").lower() in TITLE_FILLER:
+        out.pop()
+    t = " ".join(out).strip(" ,;:-")
+    t = t.lstrip("-–— ")
+    return t[:1].upper() + t[1:] if t else "Momen seru"
 
 
 def make_title(text, n=8):
@@ -414,17 +479,28 @@ def _ollama_json(model, prompt):
     import requests
     r = requests.post("http://127.0.0.1:11434/api/generate", timeout=900, json={
         "model": model, "prompt": prompt, "stream": False, "format": "json", "think": False,
-        "options": {"temperature": 0.3, "num_ctx": 16384}})
-    r.raise_for_status()
-    return json.loads(r.json()["response"])
+        "keep_alive": "5m", "options": {"temperature": 0.3, "num_ctx": 8192}})
+    if r.status_code != 200:
+        raise RuntimeError(f"Ollama HTTP {r.status_code}: {r.text[:200]}")
+    txt = r.json().get("response", "")
+    txt = re.sub(r"<think>.*?</think>", "", txt, flags=re.S).strip()
+    m = re.search(r"\{.*\}", txt, flags=re.S)
+    return json.loads(m.group(0) if m else txt)
 
 
-def llm_highlights(segments, n_clips, min_len, max_len, model, progress=None):
+def llm_highlights(segments, n_clips, min_len, max_len, model, progress=None, action=None, duration=0.0,
+                   errors=None):
     """AI lokal memilih momen. Video panjang dipecah per bagian supaya muat di konteks model."""
-    lines = [f"[{i}] ({s['start']:.0f}-{s['end']:.0f}s) {s['text']}" for i, s in enumerate(segments)]
+    def mark(sg):
+        if action is None or not len(action):
+            return ""
+        a, b = int(sg["start"] / 0.5), max(int(sg["start"] / 0.5) + 1, int(sg["end"] / 0.5))
+        v = float(action[a:b].max()) if a < len(action) else 0.0
+        return " 🔥" if v > 1.2 else ""
+    lines = [f"[{i}] ({s['start']:.0f}-{s['end']:.0f}s){mark(s)} {s['text']}" for i, s in enumerate(segments)]
     chunks, cur, size = [], [], 0
     for ln in lines:
-        if size + len(ln) > 14000 and cur:
+        if size + len(ln) > 9000 and cur:
             chunks.append(cur)
             cur, size = [], 0
         cur.append(ln)
@@ -442,7 +518,11 @@ def llm_highlights(segments, n_clips, min_len, max_len, model, progress=None):
             f"Dari transkrip bernomor di bawah, pilih maksimal {per_chunk} klip terbaik. Setiap klip adalah "
             f"rentang kalimat berurutan dari nomor 'from' sampai 'to', durasi total {min_len}-{max_len} detik, "
             "punya hook kuat di 3 detik pertama, bisa dipahami tanpa konteks, punya akhir yang tuntas, "
-            "dan tidak saling tumpang tindih.\n"
+            "dan tidak saling tumpang tindih. JANGAN pilih pembukaan (salam, absen, cek mic, intro) "
+            "atau penutup (subscribe, sampai jumpa).\n"
+            + ("Ini rekaman streaming game: baris bertanda 🔥 = momen gameplay sedang ramai/aksi. Utamakan "
+               "reaksi lucu, kaget, takut, atau momen menegangkan saat 🔥.\n" if action is not None else "")
+            + 
             "Untuk setiap klip berikan: title (judul hook maks 8 kata, bikin penasaran), "
             "caption (1-2 kalimat untuk deskripsi postingan), hashtags (5 hashtag relevan), "
             "score (1-100 potensi viral).\n"
@@ -453,6 +533,8 @@ def llm_highlights(segments, n_clips, min_len, max_len, model, progress=None):
             data = _ollama_json(model, prompt)
         except Exception as e:
             print("Ollama gagal di bagian", ci + 1, e)
+            if errors is not None:
+                errors.append(str(e)[:200])
             continue
         for c in data.get("clips", []) if isinstance(data, dict) else []:
             try:
@@ -478,13 +560,13 @@ def llm_highlights(segments, n_clips, min_len, max_len, model, progress=None):
             except Exception:
                 score = 70
             found.append({"start": s, "end": e,
-                          "title": str(c.get("title") or make_title(segments[a]["text"]))[:90],
+                          "title": str(c.get("title") or smart_title(segments[a:b + 1]))[:90],
                           "caption": str(c.get("caption") or "")[:400], "hashtags": tags,
                           "score": max(1, min(100, score))})
     found.sort(key=lambda c: c["score"], reverse=True)
     clips = []
     for c in found:
-        if all(c["end"] <= x["start"] or c["start"] >= x["end"] for x in clips):
+        if fits(c["start"], c["end"], clips):
             clips.append(c)
         if len(clips) >= n_clips:
             break
@@ -532,16 +614,15 @@ def auto_hashtags(text, k=4):
 _FACE = None
 
 
-def face_track(video, start, end, src_w, src_h, crop_w):
+def face_track(video, start, end, src_w, src_h, crop_w, offset_x=0, min_face_w=0, prefer_x=None):
     """Lacak wajah sepanjang klip. Kembalikan ekspresi FFmpeg untuk posisi x crop
-    (kamera bergeser halus saat pembicara pindah), atau None kalau tidak ada wajah."""
-    global _FACE
+    (kamera bergeser halus saat pembicara pindah), atau None kalau tidak ada wajah.
+    src_w = lebar area yang dipotong (mulai dari offset_x di frame asli).
+    Wajah lebih kecil dari min_face_w (thumbnail, karakter game jauh) diabaikan."""
     import cv2
     import numpy as np
-    if _FACE is None:
-        _FACE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-        if _FACE.empty():
-            raise RuntimeError("model deteksi wajah tidak ditemukan")
+    import faces as faces_mod
+    det = faces_mod.get_detector()
     cap = cv2.VideoCapture(str(video))
     step = 0.5
     times, xs = [], []
@@ -550,14 +631,17 @@ def face_track(video, start, end, src_w, src_h, crop_w):
         cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
         ok, frame = cap.read()
         if ok:
-            scale = 480 / frame.shape[1]
-            small = cv2.resize(frame, (480, int(frame.shape[0] * scale)))
-            gray = cv2.equalizeHist(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY))
-            faces = _FACE.detectMultiScale(gray, 1.1, 5, minSize=(28, 28))
-            if len(faces):
-                x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+            cands = [(x, y, w, h) for (x, y, w, h) in det.detect(frame)
+                     if w >= min_face_w and offset_x <= x + w / 2 <= offset_x + src_w]
+            if cands:
+                if prefer_x is not None or xs:
+                    ref = xs[-1] + offset_x if xs else prefer_x
+                    # utamakan wajah yang dekat posisi sebelumnya (hindari lompat ke wajah lain)
+                    x, y, w, h = min(cands, key=lambda f: abs(f[0] + f[2] / 2 - ref) - 0.5 * f[2])
+                else:
+                    x, y, w, h = max(cands, key=lambda f: f[2] * f[3])
                 times.append(t - start)
-                xs.append((x + w / 2) / scale)
+                xs.append(x + w / 2 - offset_x)
         t += step
     cap.release()
     if len(xs) < 2:
@@ -602,19 +686,41 @@ def face_track(video, start, end, src_w, src_h, crop_w):
 # --------------------------------------------------------------------------
 # Hapus jeda / jump cut
 # --------------------------------------------------------------------------
-def keep_intervals(segments, s, e, max_gap=0.45, pad=0.12):
-    """Bagian klip yang dipertahankan (waktu relatif klip), jeda hening > max_gap dibuang."""
+def keep_intervals(segments, s, e, max_gap=0.45, pad=0.12, quiet=None, qstep=0.1):
+    """Bagian klip yang dipertahankan (waktu relatif klip).
+    Jeda antar kata > max_gap dibuang, TAPI kalau 'quiet' (peta hening per 0,1 dtk) tersedia,
+    hanya bagian yang benar-benar hening yang dibuang - suara game/musik/reaksi tetap ada."""
     words = [w for seg in segments for w in seg["words"] if w["e"] > s and w["s"] < e]
     if len(words) < 2:
         return [(0.0, e - s)]
-    out = []
-    cur_s = 0.0
+    cuts = []  # (mulai, akhir) absolut yang dibuang
     for a, b in zip(words, words[1:]):
-        gap = b["s"] - a["e"]
-        if gap > max_gap:
-            out.append((cur_s, min(e - s, a["e"] - s + pad)))
-            cur_s = max(0.0, b["s"] - s - pad)
-    out.append((cur_s, e - s))
+        g0, g1 = a["e"] + pad, b["s"] - pad
+        if b["s"] - a["e"] <= max_gap or g1 <= g0:
+            continue
+        if quiet is None:
+            cuts.append((g0, g1))
+            continue
+        # buang hanya potongan hening yang panjangnya > 0,35 dtk
+        i0, i1 = int(g0 / qstep), int(g1 / qstep)
+        run = None
+        for i in range(i0, min(i1, len(quiet))):
+            if quiet[i]:
+                run = i if run is None else run
+            else:
+                if run is not None and (i - run) * qstep > 0.35:
+                    cuts.append((run * qstep, i * qstep))
+                run = None
+        if run is not None and (min(i1, len(quiet)) - run) * qstep > 0.35:
+            cuts.append((run * qstep, min(i1, len(quiet)) * qstep))
+    out, cur = [], 0.0
+    for c0, c1 in cuts:
+        c0, c1 = max(0.0, c0 - s), min(e - s, c1 - s)
+        if c1 <= c0:
+            continue
+        out.append((cur, c0))
+        cur = c1
+    out.append((cur, e - s))
     merged = []
     for a, b in out:
         if b - a < 0.08:
@@ -662,11 +768,13 @@ def ass_time(t):
 
 
 def clean_text(w):
-    return w.strip().replace("{", "").replace("}", "").replace("\\", "")
+    w = w.strip().replace("{", "").replace("}", "").replace("\\", "")
+    return w.strip("-–— ") if len(w.strip("-–— ")) else w
 
 
 def build_ass(segments, start, end, out_path, mapper=None, subtitles=True, style="Kuning (TikTok)",
-              size="Sedang", position="Bawah", hook_title=None, words_per_chunk=3, total_len=None):
+              size="Sedang", position="Bawah", hook_title=None, words_per_chunk=3, total_len=None,
+              hook_y=None):
     mp = mapper or (lambda t: t)
     primary, hl = SUB_STYLES.get(style, SUB_STYLES["Kuning (TikTok)"])
     fs = SUB_SIZES.get(size, 78)
@@ -689,7 +797,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if hook_title:
         dur = min(4.0, total_len or 4.0)
         lines.append(f"Dialogue: 1,{ass_time(0)},{ass_time(dur)},Hook,,0,0,0,,"
-                     f"{{\\fad(150,250)}}{clean_text(hook_title).rstrip('.').rstrip(',')}")
+                     f"{{\\fad(150,250)" + (f"\\an5\\pos(540,{hook_y})" if hook_y else "") + "}"
+                     f"{clean_text(hook_title).rstrip('.').rstrip(',')}")
     if subtitles:
         words = []
         for s in segments:
@@ -703,11 +812,24 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 words += [{"w": " " + t, "s": s["start"] + k * d, "e": s["start"] + (k + 1) * d}
                           for k, t in enumerate(toks)]
         T = lambda t: mp(min(max(t, start), end) - start)
-        for c in range(0, len(words), words_per_chunk):
-            chunk = words[c:c + words_per_chunk]
+        # potongan subtitle: maks N kata, berhenti di akhir kalimat atau jeda panjang
+        words = [w for w in words if clean_text(w["w"])]
+        chunks, cur = [], []
+        for idx, w in enumerate(words):
+            cur.append(w)
+            nxt = words[idx + 1] if idx + 1 < len(words) else None
+            end_sent = clean_text(w["w"]).endswith((".", "!", "?", ","))
+            long_gap = nxt is not None and nxt["s"] - w["e"] > 0.6
+            if len(cur) >= words_per_chunk or end_sent or long_gap or nxt is None:
+                chunks.append(cur)
+                cur = []
+        for ci, chunk in enumerate(chunks):
+            nxt = chunks[ci + 1][0] if ci + 1 < len(chunks) else None
             ce = T(chunk[-1]["e"])
-            if c + words_per_chunk < len(words):
-                ce = max(ce, T(words[c + words_per_chunk]["s"]))
+            if nxt is not None and nxt["s"] - chunk[-1]["e"] < 0.6:
+                ce = max(ce, T(nxt["s"]))  # sambung ke potongan berikut supaya tidak berkedip
+            else:
+                ce = ce + 0.25
             for k, w in enumerate(chunk):
                 ws = T(w["s"])
                 we = T(chunk[k + 1]["s"]) if k + 1 < len(chunk) else ce
@@ -715,7 +837,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                     continue
                 parts = []
                 for m, w2 in enumerate(chunk):
-                    txt = clean_text(w2["w"]).upper()
+                    txt = clean_text(w2["w"]).upper().rstrip(",")
                     parts.append(f"{{\\c{hl}&}}{txt}{{\\c{primary}&}}" if m == k else txt)
                 lines.append(f"Dialogue: 0,{ass_time(ws)},{ass_time(we)},Default,,0,0,0,,{' '.join(parts)}")
     Path(out_path).write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
@@ -725,28 +847,75 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 # Render klip
 # --------------------------------------------------------------------------
 def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, use_nvenc,
-                intervals=None, facecam=None):
+                intervals=None, facecam=None, scene=None):
     W, H = 1080, 1920
     s, e = clip["start"], clip["end"]
     dur = e - s
+    scene = scene or {}
+    if facecam is None:
+        facecam = scene.get("facecam")
+
+    # 1) buang bagian layar yang diam (tab browser, taskbar, bingkai) kecuali mode "Asli"
+    off_x = off_y = 0
+    precrop = ""
+    if src_w and mode != "Asli (tanpa crop)" and (scene.get("content") or facecam):
+        import scene as scene_mod
+        rx, ry, rw, rh = scene_mod.region_with_facecam(scene, src_w, src_h)
+        if rw < src_w or rh < src_h:
+            precrop = f"crop={rw}:{rh}:{rx}:{ry},"
+            off_x, off_y = rx, ry
+            src_w, src_h = rw, rh
+    if facecam:
+        fx, fy, fw, fh = facecam
+        facecam = [max(0, fx - off_x), max(0, fy - off_y), fw, fh]
+        facecam[2] = min(fw, src_w - facecam[0]) // 2 * 2
+        facecam[3] = min(fh, src_h - facecam[1]) // 2 * 2
+
+    # 2) layout otomatis
+    if mode.startswith("Otomatis"):
+        if facecam:
+            mode = "Facecam + gameplay (streamer)"
+        elif scene.get("person"):
+            mode = "Ikuti wajah (9:16)"
+        else:
+            mode = "Gameplay kotak tengah + blur"
     if mode.startswith("Facecam") and not facecam:
         mode = "Gameplay kotak tengah + blur"  # facecam tidak ditemukan
+
     if mode.startswith("Facecam") and facecam and src_w:
         fx, fy, fw, fh = facecam
-        gw = min(src_w, int(src_h * 1080 / 1280)) // 2 * 2
-        gx = (src_w - gw) // 2
-        pre = (f"split=2[fa][fb];[fa]crop={fw}:{fh}:{fx}:{fy},scale=1080:640,setsar=1[top];"
-               f"[fb]crop={gw}:{src_h // 2 * 2}:{gx}:0,scale=1080:1280,setsar=1[bot];"
+        target = 1080 / 1280
+        g = scene.get("game")
+        if g:  # area game tanpa facecam (relatif terhadap potongan)
+            ax, ay = max(0, g[0] - off_x), max(0, g[1] - off_y)
+            aw, ah = min(g[2], src_w - ax), min(g[3], src_h - ay)
+        else:
+            ax, ay, aw, ah = 0, 0, src_w, src_h
+        if aw / ah > target:
+            gw, gh = int(ah * target) // 2 * 2, ah // 2 * 2
+            gy = ay
+            centre = ax + (aw - gw) // 2
+            # posisi gameplay: utamakan tengah, tapi hindari menampilkan facecam dua kali
+            best_gx, best_ov = centre, None
+            for gx in sorted({centre, ax, ax + aw - gw}, key=lambda v: abs(v - centre)):
+                ov = max(0, min(gx + gw, fx + fw) - max(gx, fx)) * max(0, min(gy + gh, fy + fh) - max(gy, fy))
+                if best_ov is None or ov < best_ov - 0.25 * fw * fh:
+                    best_gx, best_ov = gx, ov
+        else:
+            gw, gh = aw // 2 * 2, int(aw / target) // 2 * 2
+            best_gx, gy = ax, ay + (ah - gh) // 2
+        pre = (f"{precrop}split=2[fa][fb];[fa]crop={fw}:{fh}:{fx}:{fy},scale=1080:640,setsar=1[top];"
+               f"[fb]crop={gw}:{gh}:{best_gx}:{gy},scale=1080:1280,setsar=1[bot];"
                f"[top][bot]vstack=2,setsar=1")
     elif mode == "Gameplay kotak tengah + blur" and src_w:
         bw = min(src_w, int(src_h * 1.2)) // 2 * 2
         bx = (src_w - bw) // 2
-        pre = (f"split=2[a0][b0];[a0]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+        pre = (f"{precrop}split=2[a0][b0];[a0]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                f"scale=270:480,boxblur=10:2,scale={W}:{H},eq=brightness=-0.12[bg];"
                f"[b0]crop={bw}:{src_h // 2 * 2}:{bx}:0,scale={W}:-2[fg];"
                f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1")
     elif mode == "Blur background (video utuh)" or src_w == 0:
-        pre = (f"split=2[a0][b0];[a0]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+        pre = (f"{precrop}split=2[a0][b0];[a0]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                f"scale=270:480,boxblur=10:2,scale={W}:{H}[bg];"
                f"[b0]scale={W}:{H}:force_original_aspect_ratio=decrease[fg];"
                f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1")
@@ -759,14 +928,15 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
             xexpr = f"{(src_w - cw) / 2:.1f}"
             if mode.startswith("Ikuti wajah"):
                 try:
-                    fx = face_track(video, s, e, src_w, src_h, cw)
-                    if fx:
-                        xexpr = fx
+                    fwmin = max(0.05 * (src_w + off_x), 0.5 * scene.get("face_w", 0))
+                    fx_ = face_track(video, s, e, src_w, src_h, cw, offset_x=off_x, min_face_w=fwmin)
+                    if fx_:
+                        xexpr = fx_
                 except Exception as ex:
                     print("Deteksi wajah gagal, pakai tengah:", ex)
-            pre = f"crop=w={cw}:h={ch}:x='{xexpr}':y=0,scale={W}:{H},setsar=1"
+            pre = f"{precrop}crop=w={cw}:h={ch}:x='{xexpr}':y=0,scale={W}:{H},setsar=1"
         else:
-            pre = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+            pre = f"{precrop}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
 
     graph = f"[0:v]{pre}[vp]"
     vlabel, alabel = "[vp]", "0:a?" if has_audio else None
@@ -832,107 +1002,179 @@ class Prog:
         return f
 
 
+def action_curve(rms, flux, motion, segments=None):
+    """Seberapa 'ramai' gameplay per 0,5 detik (z-score, dihaluskan 2 detik)."""
+    import numpy as np
+    import game_mode
+    raw = 0.35 * game_mode._zs(flux) + 0.25 * game_mode._zs(rms) + 0.30 * game_mode._zs(motion)
+    if segments:
+        hype, _ = game_mode.voice_hype(segments, len(raw))
+        raw = raw + 0.5 * hype
+    return game_mode._smooth(np.asarray(raw, dtype="float32"), 4)
+
+
+def layout_label(mode, scene):
+    if not mode.startswith("Otomatis"):
+        return mode
+    if scene.get("facecam"):
+        return "Otomatis → Facecam di atas + gameplay di bawah"
+    if scene.get("person"):
+        return "Otomatis → Ikuti wajah"
+    return "Otomatis → Gameplay kotak tengah + blur"
+
+
 def process_one(url, upload, opts, prog, job_root):
+    import game_mode
+    import scene as scene_mod
     log = []
-    video, title, cdir = get_source(url, upload, prog.sub(0.0, 0.12))
+    video, title, cdir = get_source(url, upload, prog.sub(0.0, 0.1))
     duration, w, h, has_audio = probe_video(video)
     log.append(f"🎬 **{title}** — {duration / 60:.1f} menit, {w}x{h}")
     job = job_root / safe_name(title, 40)
     job.mkdir(parents=True, exist_ok=True)
 
-    is_game = opts.get("content", "").startswith("Game")
+    content = opts.get("content", "")
+    is_game = content.startswith("Game")
+    is_stream = content.startswith("Streaming")
     n = int(opts["n_clips"])
     mn, mx = sorted((opts["min_len"], opts["max_len"]))
+
+    # --- transkripsi ---
     segments = []
     if not is_game or (opts.get("game_voice") and has_audio):
-        p = prog.sub(0.12, 0.45 if is_game else 0.6)
+        p = prog.sub(0.1, 0.5)
         p(0, "Memuat model transkripsi (unduh otomatis saat pertama kali)...")
         segments, lang, cached = get_transcript(video, cdir, opts["language"], opts["whisper"], p)
         if not segments and not is_game:
             raise RuntimeError("Tidak ada ucapan yang terdeteksi di video ini. "
-                               "Kalau ini video game, pilih Jenis video: Game.")
+                               "Kalau ini video game tanpa omongan, pilih Jenis video: Game.")
         log.append(f"Bahasa: {lang} · {len(segments)} kalimat" + (" · transkrip dari cache ⚡" if cached else ""))
         (job / "transkrip.txt").write_text(
             "\n".join(f"[{ass_time(s['start'])}] {s['text']}" for s in segments), encoding="utf-8")
 
-    clips = []
-    facecam = None
-    manual = parse_manual_ranges(opts["manual"], duration)
-    if is_game:
-        import game_mode
-        p = prog.sub(0.45 if segments else 0.12, 0.7)
+    # --- analisis layar (area game, facecam) ---
+    p = prog.sub(0.5, 0.55)
+    p(0, "Menganalisis tata letak layar (facecam, area game)...")
+    scene = {}
+    try:
+        import faces as faces_mod
+        scene = scene_mod.analyze(video, w, h, duration, faces_mod.get_detector(), cdir)
+    except Exception as ex:
+        print("Analisis layar gagal:", ex)
+    notes = []
+    if scene.get("content"):
+        notes.append("bagian layar yang diam (tab browser/taskbar) dibuang")
+    if scene.get("facecam"):
+        notes.append("facecam terdeteksi")
+    log.append(f"🖼️ Layout: {layout_label(opts['crop'], scene)}" + (f" ({', '.join(notes)})" if notes else ""))
+
+    # --- sinyal aksi game & peta hening ---
+    action = None
+    rms = flux = motion = None
+    if is_game or is_stream:
+        p = prog.sub(0.55, 0.68)
         rms, flux, motion = game_mode.get_features(FFMPEG, video, duration, cdir, NO_WINDOW, has_audio, p)
-        if opts["crop"].startswith("Facecam"):
-            try:
-                global _FACE
-                import cv2
-                if _FACE is None:
-                    _FACE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-                facecam = game_mode.facecam_box(video, w, h, duration, _FACE)
-            except Exception as ex:
-                print("Deteksi facecam gagal:", ex)
-            log.append("📷 Facecam terdeteksi." if facecam else
-                       "📷 Facecam tidak ditemukan — pakai layout gameplay kotak tengah.")
-        if manual:
-            for s, e, t in manual:
-                clips.append({"start": s, "end": e, "title": t or "MOMEN EPIC", "score": "-",
-                              "hashtags": game_mode.GAME_TAGS.get(opts["game"], game_mode.GAME_TAGS["Lainnya"])})
-            log.append(f"Memakai {len(clips)} rentang manual.")
-        else:
-            clips = game_mode.game_highlights(rms, flux, motion, segments, n, mn, mx, duration, opts["game"])
-            log.append("🎮 Highlight game dipilih dari suara aksi, gerakan layar"
-                       + (" & suara announcer/streamer." if segments else "."))
-    elif manual:
+        action = action_curve(rms, flux, motion, segments)
+    quiet = None
+    if has_audio and opts["remove_silence"] and not is_game:
+        try:
+            quiet = game_mode.quiet_mask(game_mode.loudness_track(FFMPEG, video, cdir, NO_WINDOW))
+        except Exception as ex:
+            print("Peta hening gagal:", ex)
+
+    # --- pilih momen ---
+    clips = []
+    manual = parse_manual_ranges(opts["manual"], duration)
+    p = prog.sub(0.68, 0.75)
+    if manual:
         for s, e, t in manual:
-            txt = text_between(segments, s, e)
-            clips.append({"start": s, "end": e, "title": t or make_title(txt), "score": "-"})
+            sg = [x for x in segments if x["end"] > s and x["start"] < e]
+            clips.append({"start": s, "end": e, "title": t or (smart_title(sg) if sg else "MOMEN EPIC"),
+                          "score": "-"})
         log.append(f"Memakai {len(clips)} rentang manual.")
+    elif is_game:
+        clips = game_mode.game_highlights(rms, flux, motion, segments, n, mn, mx, duration, opts["game"])
+        log.append("🎮 Highlight game dipilih dari suara aksi, gerakan layar"
+                   + (" & suara announcer/streamer." if segments else "."))
     else:
+        used_llm = False
         llm = ollama_model() if opts["ai_mode"] != "Algoritma bawaan" else None
         if opts["ai_mode"] == "AI lokal (Ollama)" and not llm:
             log.append("⚠️ Ollama tidak berjalan / belum ada model — pakai algoritma bawaan.")
         if llm:
+            # kosongkan VRAM dari model transkripsi supaya Ollama muat di GPU
+            _MODEL_CACHE.clear()
+            import gc
+            gc.collect()
+            errs = []
             try:
-                clips = llm_highlights(segments, n, mn, mx, llm, p)
-                log.append(f"🤖 Highlight dipilih oleh AI lokal: {llm}")
+                clips = llm_highlights(segments, n, mn, mx, llm, p, action=action, duration=duration, errors=errs)
             except Exception as e:
-                log.append(f"⚠️ Ollama gagal ({e}); pakai algoritma bawaan.")
+                errs.append(str(e)[:200])
+            if clips:
+                used_llm = True
+                log.append(f"🤖 Highlight dipilih oleh AI lokal: {llm}")
+            else:
+                log.append(f"⚠️ Ollama ({llm}) tidak memberi hasil"
+                           + (f": {errs[0]}" if errs else "") + " — pakai algoritma bawaan.")
         if len(clips) < n:
             p(0.9, "Menilai momen dengan algoritma...")
-            extra = heuristic_highlights(segments, n, mn, mx, audio_energy(video))
+            extra = heuristic_highlights(segments, n, mn, mx, audio_energy(video), action, duration)
             for c in extra:
                 if len(clips) >= n:
                     break
-                if all(c["end"] <= x["start"] or c["start"] >= x["end"] for x in clips):
+                if fits(c["start"], c["end"], clips):
                     clips.append(c)
-            if not llm:
-                log.append("Highlight dipilih oleh algoritma skor (hook, kepadatan bicara, energi suara).")
+            if not used_llm:
+                log.append("Highlight dipilih oleh algoritma skor (hook, reaksi, energi suara"
+                           + (", aksi game" if action is not None else "") + ").")
     clips.sort(key=lambda c: c["start"])
+    if is_game or is_stream:
+        tags = game_mode.GAME_TAGS.get(opts.get("game"), game_mode.GAME_TAGS["Lainnya"])
+        for c in clips:
+            if not c.get("hashtags"):
+                c["hashtags"] = auto_hashtags(text_between(segments, c["start"], c["end"]), 2)[:2] + tags
 
+    # --- render ---
+    uses_facecam = bool(scene.get("facecam")) and (opts["crop"].startswith("Otomatis")
+                                                   or opts["crop"].startswith("Facecam"))
     outputs, gallery, rows, captions = [], [], [], []
-    p = prog.sub(0.7, 1.0)
+    p = prog.sub(0.75, 1.0)
     for k, c in enumerate(clips, 1):
         p((k - 1) / max(1, len(clips)), f"Render klip {k}/{len(clips)}...")
+        intervals = None
+        if opts["remove_silence"] and not is_game and segments:
+            intervals = keep_intervals(segments, c["start"], c["end"], quiet=quiet)
+            # klip jadi terlalu pendek setelah jeda dibuang -> tambah kalimat berikutnya
+            for _ in range(40):
+                fl = sum(b - a for a, b in intervals)
+                if fl >= mn or manual:
+                    break
+                nxt = [x for x in segments if x["start"] >= c["end"] - 0.05]
+                if not nxt or nxt[0]["end"] - c["start"] > mx * 1.6:
+                    break
+                c["end"] = nxt[0]["end"]
+                intervals = keep_intervals(segments, c["start"], c["end"], quiet=quiet)
+            if len(intervals) == 1 and intervals[0] == (0.0, c["end"] - c["start"]):
+                intervals = None
         txt = text_between(segments, c["start"], c["end"])
         if not c.get("hashtags"):
             c["hashtags"] = auto_hashtags(txt)
         if not c.get("caption"):
             words = txt.split()
-            c["caption"] = " ".join(words[:28]) + ("..." if len(words) > 28 else "")
+            c["caption"] = (" ".join(words[:28]) + ("..." if len(words) > 28 else "")) or c["title"]
         name = f"{k:02d}_{safe_name(c['title'])}"
-        intervals = (keep_intervals(segments, c["start"], c["end"])
-                     if opts["remove_silence"] and not is_game else None)
         mapper = make_time_mapper(intervals) if intervals else None
         final_len = sum(b - a for a, b in intervals) if intervals else c["end"] - c["start"]
         ass = None
         if (opts["subtitles"] and segments) or opts["hook_title"]:
             ass = job / f"{name}.ass"
             build_ass(segments, c["start"], c["end"], ass, mapper, opts["subtitles"] and bool(segments),
-                      opts["sub_style"],
-                      opts["sub_size"], opts["sub_pos"], c["title"] if opts["hook_title"] else None,
-                      total_len=final_len)
+                      opts["sub_style"], opts["sub_size"], opts["sub_pos"],
+                      c["title"] if opts["hook_title"] else None, total_len=final_len,
+                      hook_y=640 if uses_facecam else None)
         out = job / f"{name}.mp4"
-        render_clip(video, w, h, has_audio, c, out, opts["crop"], ass, HW["nvenc"], intervals, facecam)
+        render_clip(video, w, h, has_audio, c, out, opts["crop"], ass, HW["nvenc"], intervals, None, scene)
         if ass:
             try:
                 ass.unlink()
@@ -1042,23 +1284,29 @@ def build_ui():
                                   placeholder="https://www.youtube.com/watch?v=...\nhttps://www.tiktok.com/...")
                 upload = gr.File(label="...atau upload file video (boleh banyak)", file_types=["video"],
                                  type="filepath", file_count="multiple")
-                content = gr.Radio(["Podcast / bicara", "Game (ML, PUBG, GTA, FF, dll.)"],
-                                   value="Podcast / bicara", label="Jenis video")
+                content = gr.Radio(["Podcast / bicara", "Streaming game (ngobrol + main)",
+                                    "Game (ML, PUBG, GTA, FF, dll.)"],
+                                   value="Podcast / bicara", label="Jenis video",
+                                   info="Live/rekaman main game sambil ngobrol → pilih Streaming game")
                 with gr.Group(visible=False) as game_box:
                     game = gr.Dropdown(list(GAME_LIST), value="Mobile Legends", label="Game",
                                        allow_custom_value=True)
-                    gvoice = gr.Checkbox(value=True, label="Deteksi suara announcer/streamer "
+                    gvoice = gr.Checkbox(value=True, label="(Mode Game) Deteksi suara announcer/streamer "
                                          "(Savage, Maniac, Winner Winner, teriakan) + subtitle")
                 n = gr.Slider(1, 20, value=5, step=1, label="Jumlah klip per video")
                 with gr.Row():
                     mn = gr.Slider(10, 120, value=25, step=5, label="Durasi min (detik)")
                     mx = gr.Slider(15, 180, value=60, step=5, label="Durasi maks (detik)")
-                crop = gr.Radio(["Ikuti wajah (9:16)", "Tengah (9:16)", "Blur background (video utuh)",
-                                 "Gameplay kotak tengah + blur", "Facecam + gameplay (streamer)",
-                                 "Asli (tanpa crop)"], value="Ikuti wajah (9:16)", label="Format video")
+                crop = gr.Radio(["Otomatis (disarankan)", "Ikuti wajah (9:16)", "Tengah (9:16)",
+                                 "Blur background (video utuh)", "Gameplay kotak tengah + blur",
+                                 "Facecam + gameplay (streamer)", "Asli (tanpa crop)"],
+                                value="Otomatis (disarankan)", label="Format video",
+                                info="Otomatis: facecam di atas + gameplay di bawah kalau ada facecam, "
+                                     "ikuti wajah untuk video orang bicara, selain itu gameplay di tengah")
                 with gr.Row():
                     hook = gr.Checkbox(value=True, label="Judul hook di 4 detik awal")
-                    silence = gr.Checkbox(value=True, label="Hapus jeda hening (jump cut)")
+                    silence = gr.Checkbox(value=True, label="Hapus jeda hening (jump cut)",
+                                          info="Hanya bagian yang benar-benar sepi; suara game tetap ada")
                 with gr.Accordion("🎨 Subtitle", open=False):
                     subs = gr.Checkbox(value=True, label="Subtitle otomatis kata per kata")
                     style = gr.Dropdown(list(SUB_STYLES), value="Kuning (TikTok)", label="Warna sorotan")
@@ -1084,10 +1332,12 @@ def build_ui():
                 status = gr.Markdown()
         def on_content(c):
             g = c.startswith("Game")
-            return (gr.update(visible=g),
-                    gr.update(value="Gameplay kotak tengah + blur" if g else "Ikuti wajah (9:16)"),
+            st = c.startswith("Streaming")
+            return (gr.update(visible=g or st),
+                    gr.update(value="Otomatis (disarankan)"),
                     gr.update(value=not g, interactive=not g),
-                    gr.update(value=15 if g else 25), gr.update(value=45 if g else 60))
+                    gr.update(value=15 if g else (20 if st else 25)),
+                    gr.update(value=45 if g else 60))
 
         content.change(on_content, content, [game_box, crop, silence, mn, mx])
         btn.click(run, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook,
