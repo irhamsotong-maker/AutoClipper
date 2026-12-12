@@ -1024,7 +1024,15 @@ def build_ui():
 
     vf = APP_DIR / ".version"
     ver = vf.read_text().strip()[:7] if vf.exists() else "lokal"
-    with gr.Blocks(title="AutoClipper PRO", theme=gr.themes.Soft()) as demo:
+    import inspect
+    theme = gr.themes.Soft()
+    in_launch = "theme" in inspect.signature(gr.Blocks.launch).parameters
+    blocks_kw = {} if in_launch else {"theme": theme}
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        demo = gr.Blocks(title="AutoClipper PRO", **blocks_kw)
+    with demo:
         gr.Markdown("# ✂️ AutoClipper PRO\nTempel link atau upload video → otomatis jadi klip pendek 9:16 "
                     "dengan subtitle, judul hook, caption & hashtag. Gratis & berjalan di komputer Anda sendiri.")
         gr.Markdown(hardware_summary() + f" · Versi: `{ver}`")
@@ -1086,10 +1094,12 @@ def build_ui():
                         silence, ai, wm, manual],
                   [gallery, table, files, status])
         folder_btn.click(open_folder, None, None)
+    demo._ac_theme = theme if in_launch else None
     return demo
 
 
 if __name__ == "__main__":
     print(hardware_summary().replace("**", ""))
     ui = build_ui()
-    ui.queue().launch(inbrowser=True, allowed_paths=[str(WORK_DIR)])
+    kw = {"theme": ui._ac_theme} if getattr(ui, "_ac_theme", None) else {}
+    ui.queue().launch(inbrowser=True, allowed_paths=[str(WORK_DIR)], **kw)
