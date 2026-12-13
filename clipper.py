@@ -398,7 +398,12 @@ def fits(s, e, chosen):
     return True
 
 
-def heuristic_highlights(segments, n_clips, min_len, max_len, energy, action=None, duration=0.0):
+def pref_features(segments, s, e, duration=0.0, action=None):
+    import prefs
+    return prefs.features(segments, s, e, duration, action, HOOK_WORDS)
+
+
+def heuristic_highlights(segments, n_clips, min_len, max_len, energy, action=None, duration=0.0, pref=None):
     cands = candidate_windows(segments, min_len, max_len)
     if not cands:
         if not segments:
@@ -406,8 +411,14 @@ def heuristic_highlights(segments, n_clips, min_len, max_len, energy, action=Non
         s0 = segments[0]["start"]
         return [{"start": s0, "end": min(segments[-1]["end"], s0 + max_len),
                  "title": smart_title(segments[:3]), "score": 50}]
-    scored = sorted(((score_window(segments, i, j, energy, action, duration), i, j) for i, j in cands),
-                    reverse=True)
+    def total(i, j):
+        sc = score_window(segments, i, j, energy, action, duration)
+        if pref is not None and pref.ok:  # selera Anda dari 👍/👎
+            sc += 2.5 * pref.bonus(pref_features(segments, segments[i]["start"], segments[j]["end"],
+                                                 duration, action))
+        return sc
+
+    scored = sorted(((total(i, j), i, j) for i, j in cands), reverse=True)
     hi, lo = scored[0][0], scored[-1][0]
     chosen, picked = [], []
     for sc, i, j in scored:
@@ -498,7 +509,7 @@ def _ollama_json(model, prompt):
 
 
 def llm_highlights(segments, n_clips, min_len, max_len, model, progress=None, action=None, duration=0.0,
-                   errors=None):
+                   errors=None, pref=None):
     """AI lokal memilih momen. Video panjang dipecah per bagian supaya muat di konteks model."""
     def mark(sg):
         if action is None or not len(action):
@@ -572,7 +583,10 @@ def llm_highlights(segments, n_clips, min_len, max_len, model, progress=None, ac
                           "title": str(c.get("title") or smart_title(segments[a:b + 1]))[:90],
                           "caption": str(c.get("caption") or "")[:400], "hashtags": tags,
                           "score": max(1, min(100, score))})
-    found.sort(key=lambda c: c["score"], reverse=True)
+    if pref is not None and pref.ok:
+        for c in found:
+            c["_rank"] = c["score"] + 25 * pref.bonus(pref_features(segments, c["start"], c["end"], duration, action))
+    found.sort(key=lambda c: c.get("_rank", c["score"]), reverse=True)
     clips = []
     for c in found:
         if fits(c["start"], c["end"], clips):
@@ -1205,6 +1219,10 @@ def process_one(url, upload, opts, prog, job_root):
             print("Peta hening gagal:", ex)
 
     # --- pilih momen ---
+    import prefs
+    pref = prefs.Model()
+    if pref.ok:
+        log.append(f"🧠 Selera Anda ikut dipakai memilih momen ({pref.n} penilaian, pengaruh {int(pref.strength * 100)}%)")
     clips = []
     manual = parse_manual_ranges(opts["manual"], duration)
     p = prog.sub(0.68, 0.75)
@@ -1215,7 +1233,13 @@ def process_one(url, upload, opts, prog, job_root):
                           "score": "-"})
         log.append(f"Memakai {len(clips)} rentang manual.")
     elif is_game:
-        clips = game_mode.game_highlights(rms, flux, motion, segments, n, mn, mx, duration, opts["game"])
+        clips = game_mode.game_highlights(rms, flux, motion, segments, n * 2 if pref.ok else n, mn, mx,
+                                          duration, opts["game"])
+        if pref.ok and len(clips) > n:  # urutkan ulang dengan selera Anda, ambil n terbaik
+            for c in clips:
+                c["_rank"] = c["score"] + 30 * pref.bonus(pref_features(segments, c["start"], c["end"], duration,
+                                                                        action_curve(rms, flux, motion, segments)))
+            clips = sorted(clips, key=lambda c: c["_rank"], reverse=True)[:n]
         log.append("🎮 Highlight game dipilih dari suara aksi, gerakan layar"
                    + (" & suara announcer/streamer." if segments else "."))
     else:
@@ -1230,7 +1254,8 @@ def process_one(url, upload, opts, prog, job_root):
             gc.collect()
             errs = []
             try:
-                clips = llm_highlights(segments, n, mn, mx, llm, p, action=action, duration=duration, errors=errs)
+                clips = llm_highlights(segments, n, mn, mx, llm, p, action=action, duration=duration, errors=errs,
+                                       pref=pref)
             except Exception as e:
                 errs.append(str(e)[:200])
             if clips:
@@ -1241,7 +1266,7 @@ def process_one(url, upload, opts, prog, job_root):
                            + (f": {errs[0]}" if errs else "") + " — pakai algoritma bawaan.")
         if len(clips) < n:
             p(0.9, "Menilai momen dengan algoritma...")
-            extra = heuristic_highlights(segments, n, mn, mx, audio_energy(video), action, duration)
+            extra = heuristic_highlights(segments, n, mn, mx, audio_energy(video), action, duration, pref)
             for c in extra:
                 if len(clips) >= n:
                     break
@@ -1299,6 +1324,7 @@ def process_one(url, upload, opts, prog, job_root):
     emoji_y = {"Bawah": 1920 - 520 - 2 * fs_ - 250, "Tengah": 960 - fs_ - 280,
                "Atas": 380 + fs_ + 40}.get(opts["sub_pos"], 1100)
     outputs, gallery, rows, captions = [], [], [], []
+    clip_meta = {}
     p = prog.sub(0.75, 1.0)
     for k, c in enumerate(clips, 1):
         p((k - 1) / max(1, len(clips)), f"Render klip {k}/{len(clips)}...")
@@ -1384,6 +1410,8 @@ def process_one(url, upload, opts, prog, job_root):
         cap_text = f"{c['title']}\n\n{c['caption']}\n\n{' '.join(c['hashtags'])}\n"
         (job / f"{name}.txt").write_text(cap_text, encoding="utf-8")
         captions.append(f"=== {k}. {c['title']} ===\n{cap_text}")
+        clip_meta[out.name] = {"title": c["title"], "start": c["start"], "end": c["end"],
+                               "f": pref_features(segments, c["start"], c["end"], duration, action)}
         outputs.append(str(out))
         gallery.append((str(out), f"{k}. {c['title']}"))
         saved = (c["end"] - c["start"]) - final_len
@@ -1391,6 +1419,10 @@ def process_one(url, upload, opts, prog, job_root):
                      + (f" (-{saved:.0f})" if saved >= 1 else ""), c["score"], " ".join(c["hashtags"][:4])])
     if mood_notes:
         log.append(f"🎨 Warna otomatis ({pct}%): " + " · ".join(mood_notes))
+    try:  # ciri tiap klip, untuk belajar dari 👍/👎
+        (job / "klip_meta.json").write_text(json.dumps(clip_meta, ensure_ascii=False), encoding="utf-8")
+    except Exception as ex:
+        print("Gagal menyimpan data klip:", ex)
     (job / "semua_caption.txt").write_text("\n".join(captions), encoding="utf-8")
     log.append(f"✅ {len(outputs)} klip → `{job}`")
     return gallery, rows, outputs, log, job

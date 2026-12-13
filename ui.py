@@ -2,6 +2,7 @@
 Tampilan AutoClipper PRO (Gradio + tema & CSS kustom).
 """
 import html
+import json
 
 
 CSS = r"""
@@ -232,6 +233,16 @@ CARDS_CSS = r"""
   background: rgba(255,255,255,0.04); transition: all .12s; }
 .ac-btn:hover { border-color: rgba(139,92,246,.7); background: rgba(139,92,246,.15); }
 .ac-btn.pri { background: var(--ac-grad); border:none; color:#fff !important; }
+.ac-rates { display:flex; gap:8px; }
+.ac-rate { flex:1; text-align:center; padding: 7px 4px; border-radius: 10px; font-size: 15px; cursor:pointer;
+  border:1px solid var(--ac-line); background: rgba(255,255,255,0.03); transition: all .12s; user-select:none; }
+.ac-rate:hover { border-color: rgba(139,92,246,.7); }
+.ac-rate.on.up { background: rgba(34,197,94,.22); border-color: rgba(34,197,94,.8); }
+.ac-rate.on.down { background: rgba(239,68,68,.20); border-color: rgba(239,68,68,.8); }
+.ac-hidden { display:none !important; }
+.ac-pref { padding: 10px 14px; border-radius: 12px; background: rgba(139,92,246,.08);
+  border: 1px solid rgba(139,92,246,.25); }
+.ac-pref p { margin: 2px 0 !important; }
 """
 
 
@@ -257,8 +268,14 @@ def cards_html(gal, rows):
         url = file_url(path)
         sc_cls = "ac-score" + ("" if isinstance(score, int) and score >= 85 else " mid")
         sc_txt = f"🔥 {score}" if isinstance(score, int) else "✂️ manual"
+        rate_js = ("(function(el,v){{var c=el.closest('.ac-clip');var on=el.classList.contains('on');"
+                   "c.querySelectorAll('.ac-rate').forEach(function(b){{b.classList.remove('on')}});"
+                   "if(!on)el.classList.add('on');"
+                   "var tb=document.querySelector('#ac-rate textarea, #ac-rate input');"
+                   "tb.value=JSON.stringify({{id:c.dataset.id,r:on?0:v,ts:Date.now()}});"
+                   "tb.dispatchEvent(new Event('input',{{bubbles:true}}));}})(this,{v})")
         cards.append(f"""
-<div class="ac-clip">
+<div class="ac-clip" data-id="{html.escape(str(path), quote=True)}">
   <div class="ac-vid">
     <video src="{url}#t=0.6" controls preload="metadata" playsinline></video>
     <div class="ac-rank">{html.escape(str(num))}</div><div class="{sc_cls}">{sc_txt}</div>
@@ -271,6 +288,10 @@ def cards_html(gal, rows):
       <a class="ac-btn pri" href="{url}" download="{html.escape(Path(path).name)}">⬇ Download</a>
       <span class="ac-btn" data-c="{html.escape(caption, quote=True)}"
         onclick="navigator.clipboard.writeText(this.dataset.c);this.innerText='✓ Disalin';setTimeout(()=>this.innerText='📋 Caption',1500)">📋 Caption</span>
+    </div>
+    <div class="ac-rates">
+      <span class="ac-rate up" title="Suka - cari momen seperti ini" onclick="{rate_js.format(v=1)}">👍</span>
+      <span class="ac-rate down" title="Kurang suka - hindari momen seperti ini" onclick="{rate_js.format(v=-1)}">👎</span>
     </div>
   </div>
 </div>""")
@@ -339,8 +360,10 @@ def build(C):
         except Exception as e:
             raise gr.Error(str(e)[:600])
         zips = [f for f in files if str(f).lower().endswith(".zip")]
+        import prefs
         return (gr.update(visible=False), gr.update(value=cards_html(gal, rows), visible=True),
-                gr.update(value=zips or files, visible=True), gr.update(value=log, visible=True))
+                gr.update(value=zips or files, visible=True), gr.update(value=log, visible=True),
+                gr.update(value=prefs.summary(), visible=True))
 
     vf = C.APP_DIR / ".version"
     ver = vf.read_text().strip()[:7] if vf.exists() else "lokal"
@@ -449,6 +472,13 @@ def build(C):
                     empty = gr.HTML(EMPTY_HTML, elem_classes="ac-plain")
                     status = gr.Markdown(visible=False, elem_classes="ac-status")
                     gallery = gr.HTML(visible=False, elem_classes="ac-plain")
+                    import prefs as _pf
+                    pref_md = gr.Markdown(_pf.summary(), elem_classes="ac-pref",
+                                          visible=bool(_pf._load()["ratings"]))
+                    rate_box = gr.Textbox(elem_id="ac-rate", elem_classes="ac-hidden", show_label=False,
+                                          container=False)
+                    reset_pref = gr.Button("↺ Reset selera", size="sm", elem_classes="ac-ghost",
+                                           visible=bool(_pf._load()["ratings"]))
                     files = gr.File(label="Download semua (ZIP: klip + caption)", file_count="multiple",
                                     visible=False)
         gr.HTML('<div class="ac-foot">AutoClipper PRO · open-source (yt-dlp, faster-whisper, FFmpeg, OpenCV, Ollama) · '
@@ -502,7 +532,31 @@ def build(C):
         btn.click(run_wrap, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos,
                              hook, silence, ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta,
                              lut_mode, lut_name, lut_strength],
-                  [empty, gallery, files, status])
+                  [empty, gallery, files, status, pref_md])
+
+        def on_rate(payload):
+            import prefs
+            try:
+                d = json.loads(payload or "{}")
+                if not d.get("id"):
+                    return gr.update(), gr.update()
+                return gr.update(value=prefs.rate(d["id"], int(d.get("r", 0))), visible=True), gr.update(visible=True)
+            except Exception as e:
+                return gr.update(value=f"⚠️ Penilaian gagal disimpan: {e}", visible=True), gr.update()
+
+        def on_reset():
+            import prefs
+            prefs.reset()
+            return gr.update(value=prefs.summary()), gr.update(visible=False)
+
+        def on_load():
+            import prefs
+            has = bool(prefs._load()["ratings"])
+            return gr.update(value=prefs.summary(), visible=has), gr.update(visible=has)
+
+        demo.load(on_load, None, [pref_md, reset_pref])
+        rate_box.input(on_rate, rate_box, [pref_md, reset_pref])
+        reset_pref.click(on_reset, None, [pref_md, reset_pref])
         folder_btn.click(C.open_folder, None, None)
 
     demo._ac_launch = {"theme": theme, "css": CSS + CARDS_CSS} if in_launch else {}

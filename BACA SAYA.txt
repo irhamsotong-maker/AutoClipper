@@ -24,6 +24,15 @@ FITUR PRO
 - AI lokal (Ollama) membaca video panjang per bagian, jadi video 1-3 jam pun bisa.
 - Tombol "Buka folder hasil".
 
+BELAJAR SELERA ANDA (👍 / 👎)
+- Di setiap kartu klip ada tombol 👍 (suka) dan 👎 (kurang suka). Klik lagi untuk membatalkan.
+- AutoClipper mencatat ciri tiap klip: durasi, suasana (horor/lucu/aksi), banyaknya teriakan/hook,
+  banyaknya omongan, ramainya gameplay, dan posisinya di video.
+- Setelah minimal 4 penilaian (ada 👍 dan 👎), pemilihan momen otomatis ikut condong ke selera Anda.
+  Pengaruhnya naik bertahap sampai penuh di 20 penilaian.
+- Ringkasan selera tampil di panel hasil, contoh: "Anda cenderung suka: momen aksi, banyak teriakan".
+- Tersimpan hanya di komputer Anda (efek/preferensi.json). Tombol "Reset selera" untuk mulai dari nol.
+
 WARNA / COLOR GRADING (panel 5)
 - Standar (tanpa LUT): warna asli (+ efek "Warna lebih hidup" kalau dicentang).
 - Otomatis sesuai suasana: tiap klip dianalisis (kata-kata + gambar) lalu diberi LUT bawaan:
