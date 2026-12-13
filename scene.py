@@ -23,7 +23,7 @@ def analyze(video, w, h, duration, detector, cdir=None):
     if cfile and cfile.exists():
         try:
             d = json.loads(cfile.read_text())
-            if d.get("v") == 3:
+            if d.get("v") == 4:
                 return d
         except Exception:
             pass
@@ -46,7 +46,7 @@ def analyze(video, w, h, duration, detector, cdir=None):
         for (x, y, fw, fh) in detector.detect(frame):
             dets.append((len(smalls) - 1, x + fw / 2, y + fh / 2, fw, fh))
     cap.release()
-    result = {"content": None, "facecam": None, "person": False, "face_w": 0, "v": 3}
+    result = {"content": None, "facecam": None, "person": False, "face_w": 0, "v": 4}
     if len(smalls) < 5:
         return result
     nframes = len(smalls)
@@ -108,6 +108,7 @@ def analyze(video, w, h, duration, detector, cdir=None):
         cx, cy = float(np.median([e[1] for e in c])), float(np.median([e[2] for e in c]))
         fw, fh = float(np.median([e[3] for e in c])), float(np.median([e[4] for e in c]))
         result["face_w"] = fw
+        result["face"] = [cx, cy, fw, fh]
         if fw > 0.12 * w:  # wajah besar = video orang bicara
             result["person"] = True
         else:
@@ -149,3 +150,27 @@ def region_with_facecam(scene, w, h):
         x0, y0 = min(x0, f[0]), min(y0, f[1])
         x1, y1 = max(x1, f[0] + f[2]), max(y1, f[1] + f[3])
     return [_even(x0), _even(y0), _even(min(w, x1) - x0), _even(min(h, y1) - y0)]
+
+
+def facecam_crop(scene, src_w, src_h, panel_w, panel_h, off_x=0, off_y=0, face_pos=0.55, zoom=3.2):
+    """Kotak potong facecam untuk panel berukuran panel_w x panel_h.
+    Wajah diletakkan sedikit di bawah tengah panel (face_pos) supaya tidak tertutup tab atas TikTok."""
+    f = scene.get("face")
+    if not f:
+        fc = scene.get("facecam")
+        if not fc:
+            return None
+        f = [fc[0] + fc[2] / 2, fc[1] + fc[3] / 2, fc[3] / 3.2, fc[3] / 3.2]
+    cx, cy, fw, fh = f[0] - off_x, f[1] - off_y, f[2], f[3]
+    ratio = panel_w / panel_h
+    ch = min(src_h, fh * zoom * max(1.0, (panel_h / panel_w) / (640 / 1080)) ** 0.5)
+    cw = ch * ratio
+    if cw > src_w * 0.6:
+        cw = src_w * 0.6
+        ch = cw / ratio
+    if ch > src_h:
+        ch = src_h
+        cw = ch * ratio
+    x = min(max(0, cx - cw / 2), src_w - cw)
+    y = min(max(0, cy - face_pos * ch), src_h - ch)
+    return [_even(x), _even(y), _even(cw), _even(ch)]

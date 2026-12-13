@@ -802,7 +802,8 @@ def build_ass(segments, start, end, out_path, mapper=None, subtitles=True, style
     import effects
     primary, hl = SUB_STYLES.get(style, SUB_STYLES["Kuning (TikTok)"])
     fs = SUB_SIZES.get(size, 78)
-    align, margin_v = {"Bawah": (2, 520), "Tengah": (5, 0), "Atas": (8, 380)}.get(position, (2, 520))
+    # posisi di dalam safe zone TikTok/Reels/Shorts (bawah 1920: caption & nama akun; atas: tab aplikasi)
+    align, margin_v = {"Bawah": (2, 640), "Tengah": (5, 0), "Atas": (8, 380)}.get(position, (2, 640))
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 1080
@@ -812,8 +813,8 @@ WrapStyle: 0
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,Arial Black,{fs},{primary},&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{max(4, fs // 13)},2,{align},60,60,{margin_v},1
-Style: Hook,Arial Black,64,&H00000000,&H000000FF,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,3,18,0,8,90,90,170,1
-Style: Mark,Arial,38,&H60FFFFFF,&H000000FF,&H90000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,9,40,40,40,1
+Style: Hook,Arial Black,64,&H00000000,&H000000FF,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,3,18,0,8,90,90,300,1
+Style: Mark,Arial,38,&H60FFFFFF,&H000000FF,&H90000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,9,150,150,250,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -924,9 +925,45 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
     if mode.startswith("Facecam") and not facecam:
         mode = "Gameplay kotak tengah + blur"  # facecam tidak ditemukan
 
-    if mode.startswith("Facecam") and facecam and src_w:
-        fx, fy, fw, fh = facecam
-        target = 1080 / 1280
+    fc_size = fx_cfg.get("facecam_size", "1/3")
+    if mode.startswith("Facecam") and facecam and src_w and fc_size == "pip":
+        # gameplay penuh 9:16 + facecam kecil di kanan atas (di dalam safe zone, di atas kolom tombol TikTok)
+        import scene as scene_mod
+        PW, PH = 420, 316
+        fcrop = scene_mod.facecam_crop(scene, src_w, src_h, PW, PH, off_x, off_y, face_pos=0.5) or facecam
+        fx, fy, fw, fh = fcrop
+        g = scene.get("game")
+        if g:
+            ax, ay = max(0, g[0] - off_x), max(0, g[1] - off_y)
+            aw, ah = min(g[2], src_w - ax), min(g[3], src_h - ay)
+        else:
+            ax, ay, aw, ah = 0, 0, src_w, src_h
+        gw = min(aw, int(ah * W / H)) // 2 * 2
+        gh = ah // 2 * 2
+        centre = ax + (aw - gw) // 2
+        ffx, ffy, ffw, ffh = facecam  # posisi facecam asli: jangan ikut tampil di gameplay
+        gx, best_ov = centre, None
+        for cand in sorted({centre, ax, ax + aw - gw}, key=lambda v: abs(v - centre)):
+            ov = max(0, min(cand + gw, ffx + ffw) - max(cand, ffx)) * max(0, min(ay + gh, ffy + ffh) - max(ay, ffy))
+            if best_ov is None or ov < best_ov - 0.25 * ffw * ffh:
+                gx, best_ov = cand, ov
+        mask = effects_mask(PW, PH, 36)
+        plate = effects_mask(PW + 14, PH + 14, 42, rgba=True)
+        pre = (f"{precrop}split=2[fa][fb];"
+               f"[fb]crop={gw}:{gh}:{gx}:{ay},scale={W}:{H},setsar=1[bgp];"
+               f"[fa]crop={fw}:{fh}:{fx}:{fy},scale={PW}:{PH},setsar=1,format=rgba[pip0];"
+               f"movie={Path(mask).name},format=gray,scale={PW}:{PH}[pm];[pip0][pm]alphamerge[pip];"
+               f"movie={Path(plate).name}[pl];[bgp][pl]overlay=x={W - PW - 150 - 7}:y={268 - 7}[bgb];"
+               f"[bgb][pip]overlay=x={W - PW - 150}:y=268,setsar=1")
+        shutil.copy(mask, Path(out_path).parent / Path(mask).name)
+        shutil.copy(plate, Path(out_path).parent / Path(plate).name)
+    elif mode.startswith("Facecam") and facecam and src_w:
+        import scene as scene_mod
+        HF = {"1/3": 640, "40%": 768, "1/2": 960}.get(fc_size, 640)
+        HG = H - HF
+        fcrop = scene_mod.facecam_crop(scene, src_w, src_h, W, HF, off_x, off_y)
+        fx, fy, fw, fh = fcrop or facecam
+        target = W / HG
         g = scene.get("game")
         if g:  # area game tanpa facecam (relatif terhadap potongan)
             ax, ay = max(0, g[0] - off_x), max(0, g[1] - off_y)
@@ -946,8 +983,8 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
         else:
             gw, gh = aw // 2 * 2, int(aw / target) // 2 * 2
             best_gx, gy = ax, ay + (ah - gh) // 2
-        pre = (f"{precrop}split=2[fa][fb];[fa]crop={fw}:{fh}:{fx}:{fy},scale=1080:640,setsar=1[top];"
-               f"[fb]crop={gw}:{gh}:{best_gx}:{gy},scale=1080:1280,setsar=1[bot];"
+        pre = (f"{precrop}split=2[fa][fb];[fa]crop={fw}:{fh}:{fx}:{fy},scale={W}:{HF},setsar=1[top];"
+               f"[fb]crop={gw}:{gh}:{best_gx}:{gy},scale={W}:{HG},setsar=1[bot];"
                f"[top][bot]vstack=2,setsar=1")
     elif mode == "Gameplay kotak tengah + blur" and src_w:
         bw = min(src_w, int(src_h * 1.2)) // 2 * 2
@@ -1032,7 +1069,7 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
         cur = f"[fx{n_}]"
     if fx.get("logo"):
         i = add_input(fx["logo"])
-        graph += f";[{i}:v]scale=150:-1,format=rgba,colorchannelmixer=aa=0.85[lg];{cur}[lg]overlay=x=30:y=30[fxl]"
+        graph += f";[{i}:v]scale=150:-1,format=rgba,colorchannelmixer=aa=0.85[lg];{cur}[lg]overlay=x=70:y=250[fxl]"
         cur = "[fxl]"
     if fx.get("bar") and fx.get("total"):
         T_ = fx["total"]
@@ -1078,10 +1115,73 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
             raise
         run_ffmpeg(base + enc_args(False) + [Path(out_path).name], cwd=cwd)
     finally:
+        for tmpf in ["grade.cube"] + [x.name for x in Path(cwd).glob("mask_*.png")]:
+            try:
+                (Path(cwd) / tmpf).unlink()
+            except Exception:
+                pass
+
+
+def effects_mask(w, h, r, rgba=False):
+    """PNG sudut membulat: topeng abu-abu (putih = terlihat), atau bingkai putih RGBA."""
+    from PIL import Image, ImageDraw
+    d = APP_DIR / "efek"
+    d.mkdir(exist_ok=True)
+    p = d / f"mask_{w}x{h}_{r}{'_rgba' if rgba else ''}.png"
+    if not p.exists():
+        if rgba:
+            im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            ImageDraw.Draw(im).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, fill=(255, 255, 255, 235))
+        else:
+            im = Image.new("L", (w, h), 0)
+            ImageDraw.Draw(im).rounded_rectangle((0, 0, w - 1, h - 1), radius=r, fill=255)
+        im.save(p)
+    return str(p)
+
+
+SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT = 230, 500, 60
+SAFE_RIGHT_COL = (920, 820)  # kolom tombol like/komentar/share: x mulai 920, y mulai 820
+
+
+def safezone_preview(video, out_jpg, at=None):
+    """Gambar 1 frame klip + area yang tertutup tampilan TikTok/Reels/Shorts (merah) dan area aman (hijau)."""
+    from PIL import Image, ImageDraw, ImageFont
+    tmp = Path(out_jpg).with_suffix(".src.jpg")
+    dur = probe_video(video)[0] or 6
+    t = at if at is not None else min(max(1.0, dur * 0.4), max(0.0, dur - 0.5))
+    run_ffmpeg(["-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1", "-q:v", "3", str(tmp)])
+    im = Image.open(tmp).convert("RGBA").resize((1080, 1920))
+    ov = Image.new("RGBA", im.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(ov)
+    red = (239, 68, 68, 105)
+    d.rectangle((0, 0, 1080, SAFE_TOP), fill=red)
+    d.rectangle((0, 1920 - SAFE_BOTTOM, 1080, 1920), fill=red)
+    d.rectangle((0, SAFE_TOP, SAFE_LEFT, 1920 - SAFE_BOTTOM), fill=red)
+    d.rectangle((SAFE_RIGHT_COL[0], SAFE_RIGHT_COL[1], 1080, 1920 - SAFE_BOTTOM), fill=red)
+    green = (34, 197, 94, 255)
+    for k in range(0, 4):
+        d.rectangle((SAFE_LEFT + k, SAFE_TOP + k, 1080 - 60 - k, 1920 - SAFE_BOTTOM - k), outline=green)
+    try:
+        font = ImageFont.truetype("arialbd.ttf", 34)
+    except Exception:
         try:
-            (Path(cwd) / "grade.cube").unlink()
+            font = ImageFont.truetype("DejaVuSans-Bold.ttf", 34)
         except Exception:
-            pass
+            font = ImageFont.load_default()
+    def label(xy, txt):
+        d.text(xy, txt, fill=(255, 255, 255, 255), font=font, stroke_width=4, stroke_fill=(0, 0, 0, 255))
+    label((80, 90), "Tab & profil aplikasi")
+    label((80, 1920 - SAFE_BOTTOM + 60), "Caption, nama akun, musik")
+    label((80, 1920 - SAFE_BOTTOM + 110), "(TikTok / Reels / Shorts)")
+    label((SAFE_RIGHT_COL[0] - 330, SAFE_RIGHT_COL[1] - 50), "Tombol like/komen/share")
+    label((80, SAFE_TOP + 20), "AREA AMAN")
+    out = Image.alpha_composite(im, ov).convert("RGB").resize((540, 960))
+    out.save(out_jpg, quality=88)
+    try:
+        tmp.unlink()
+    except Exception:
+        pass
+    return out_jpg
 
 
 def safe_name(t, n=50):
@@ -1321,7 +1421,7 @@ def process_one(url, upload, opts, prog, job_root):
             log.append(f"⚠️ Template animasi dilewati: {msg_t}")
             tpl_intro = tpl_outro = False
     fs_ = SUB_SIZES.get(opts["sub_size"], 78)
-    emoji_y = {"Bawah": 1920 - 520 - 2 * fs_ - 250, "Tengah": 960 - fs_ - 280,
+    emoji_y = {"Bawah": 1920 - 640 - 2 * fs_ - 250, "Tengah": 960 - fs_ - 280,
                "Atas": 380 + fs_ + 40}.get(opts["sub_pos"], 1100)
     outputs, gallery, rows, captions = [], [], [], []
     clip_meta = {}
@@ -1390,10 +1490,17 @@ def process_one(url, upload, opts, prog, job_root):
             build_ass(segments, c["start"], c["end"], ass, mapper, opts["subtitles"] and bool(segments),
                       opts["sub_style"], opts["sub_size"], opts["sub_pos"],
                       c["title"] if (opts["hook_title"] and not tpl_intro) else None, total_len=final_len,
-                      hook_y=640 if uses_facecam else None, animate=bool(opts.get("fx_anim")),
+                      hook_y=({"1/3": 640, "40%": 768, "1/2": 960}.get(opts.get("facecam_size", "1/3"))
+                              if uses_facecam else None), animate=bool(opts.get("fx_anim")),
                       emphasis=bool(opts.get("fx_anim")), watermark=opts.get("watermark") or "")
         out = job / f"{name}.mp4"
+        fx = fx or {}
+        fx["facecam_size"] = opts.get("facecam_size", "1/3")
         render_clip(video, w, h, has_audio, c, out, opts["crop"], ass, HW["nvenc"], intervals, None, scene, fx)
+        try:
+            safezone_preview(out, out.with_name(out.stem + "_safezone.jpg"))
+        except Exception as ex:
+            print("Pratinjau safe zone gagal:", ex)
         if tpl_intro or tpl_outro:
             p((k - 0.5) / max(1, len(clips)), f"Template animasi klip {k}/{len(clips)}...")
             try:

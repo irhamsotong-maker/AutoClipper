@@ -228,6 +228,7 @@ CARDS_CSS = r"""
 .ac-meta { color: var(--ac-mute); font-size: 12px; display:flex; gap:10px; flex-wrap:wrap; }
 .ac-tags { color: #c4b5fd; font-size: 12px; line-height:1.5; }
 .ac-acts { display:flex; gap:8px; margin-top:auto; padding-top:4px; }
+.ac-acts a.ac-btn[target] { flex: 0 0 38px; }
 .ac-btn { flex:1; text-align:center; white-space:nowrap; padding: 8px 6px; border-radius: 10px; font-size: 12.5px; font-weight: 700;
   text-decoration:none !important; cursor:pointer; border:1px solid var(--ac-line); color: var(--ac-text) !important;
   background: rgba(255,255,255,0.04); transition: all .12s; }
@@ -286,6 +287,8 @@ def cards_html(gal, rows):
     <div class="ac-tags">{html.escape(str(tags))}</div>
     <div class="ac-acts">
       <a class="ac-btn pri" href="{url}" download="{html.escape(Path(path).name)}">⬇ Download</a>
+      <a class="ac-btn" href="{file_url(Path(path).with_name(Path(path).stem + '_safezone.jpg'))}" target="_blank"
+         title="Lihat bagian yang tertutup tombol TikTok/Reels/Shorts">🛡️</a>
       <span class="ac-btn" data-c="{html.escape(caption, quote=True)}"
         onclick="navigator.clipboard.writeText(this.dataset.c);this.innerText='✓ Disalin';setTimeout(()=>this.innerText='📋 Caption',1500)">📋 Caption</span>
     </div>
@@ -302,6 +305,8 @@ FX_NAMES = ["💬 Subtitle animasi", "😱 Emoji otomatis", "🔍 Zoom otomatis"
             "▬ Progress bar", "🎨 Warna lebih hidup"]
 
 
+FACECAM_SIZES = ["Atas 1/3 (disarankan)", "Atas 40%", "Atas 1/2 (fokus reaksi)", "Pojok kecil (fokus gameplay)"]
+FACECAM_KEYS = dict(zip(FACECAM_SIZES, ["1/3", "40%", "1/2", "pip"]))
 NO_LUT = "(Tanpa LUT)"
 LUT_MODES = ["Standar (tanpa LUT)", "Otomatis sesuai suasana", "Custom (.cube)"]
 
@@ -337,7 +342,7 @@ def build(C):
 
     def run(urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook, silence,
             ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta, lut_mode, lut_name, lut_strength,
-            progress=gr.Progress()):
+            facecam_size, progress=gr.Progress()):
         fxs = set(fx_list or [])
         tps = set(tpl_list or [])
         opts = dict(content=content, game=game, game_voice=gvoice, n_clips=n, min_len=mn, max_len=mx,
@@ -351,7 +356,8 @@ def build(C):
                     tpl_cta=(tpl_cta or "").strip(),
                     lut_mode={LUT_MODES[1]: "otomatis", LUT_MODES[2]: "custom"}.get(lut_mode, "standar"),
                     lut=_lut_path(lut_name) if lut_mode == LUT_MODES[2] else None,
-                    lut_strength=float(lut_strength or 80) / 100.0)
+                    lut_strength=float(lut_strength or 80) / 100.0,
+                    facecam_size=FACECAM_KEYS.get(facecam_size, "1/3"))
         if opts["lut_mode"] == "custom" and not opts["lut"]:
             raise gr.Error("Mode warna Custom dipilih, tapi belum ada file LUT. Upload file .cube dulu "
                            "atau pilih mode Standar / Otomatis.")
@@ -414,6 +420,9 @@ def build(C):
                                        value="Otomatis (disarankan)", label="Layout",
                                        info="Otomatis: facecam di atas + gameplay di bawah · ikuti wajah · "
                                             "gameplay di tengah")
+                    facecam_size = gr.Radio(FACECAM_SIZES, value=FACECAM_SIZES[0], label="📷 Facecam (layout streamer)",
+                                            info="Hasil riset: facecam di ATAS + gameplay di bawah paling efektif. "
+                                                 "Besar = fokus reaksi, Pojok = fokus gameplay")
                     with gr.Row():
                         hook = gr.Checkbox(value=True, label="Judul hook di awal")
                         silence = gr.Checkbox(value=True, label="Hapus jeda hening")
@@ -531,7 +540,7 @@ def build(C):
                      " if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); }")
         btn.click(run_wrap, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos,
                              hook, silence, ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta,
-                             lut_mode, lut_name, lut_strength],
+                             lut_mode, lut_name, lut_strength, facecam_size],
                   [empty, gallery, files, status, pref_md])
 
         def on_rate(payload):

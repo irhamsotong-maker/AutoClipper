@@ -24,6 +24,19 @@ FITUR PRO
 - AI lokal (Ollama) membaca video panjang per bagian, jadi video 1-3 jam pun bisa.
 - Tombol "Buka folder hasil".
 
+POSISI FACECAM & SAFE ZONE (hasil riset)
+- Layout paling efektif untuk klip streaming: facecam di ATAS (1/3 layar = 1080x640) dan
+  gameplay di bawah (1080x1280). Ini bawaan AutoClipper.
+- Pilihan "Facecam (layout streamer)" di panel 4:
+    Atas 1/3 (disarankan) | Atas 40% | Atas 1/2 (fokus reaksi, wajah lebih besar)
+    Pojok kecil (fokus gameplay: gameplay penuh + facecam kecil membulat di kanan atas)
+- Wajah diletakkan sedikit di bawah tengah panel supaya tidak tertutup tab atas TikTok.
+- Safe zone 1080x1920 yang dipakai: atas 230 px (tab & profil), bawah 500 px (caption,
+  nama akun, musik), kanan mulai y=820 lebar 160 px (tombol like/komen/share), kiri 60 px.
+  Subtitle, emoji, watermark, logo & judul hook sudah ditempatkan di dalam area aman.
+- Tombol 🛡️ di tiap kartu klip membuka gambar pratinjau: merah = tertutup tampilan aplikasi,
+  hijau = area aman. File: <nama klip>_safezone.jpg
+
 BELAJAR SELERA ANDA (👍 / 👎)
 - Di setiap kartu klip ada tombol 👍 (suka) dan 👎 (kurang suka). Klik lagi untuk membatalkan.
 - AutoClipper mencatat ciri tiap klip: durasi, suasana (horor/lucu/aksi), banyaknya teriakan/hook,
