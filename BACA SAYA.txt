@@ -200,6 +200,14 @@ GURU CLAUDE: AI LOKAL BELAJAR DARI CLAUDE
 - Klip pilihan algoritma kini juga menampilkan alasan di kartu (contoh: "ada tawa, klimaks di
   akhir, durasi pas").
 
+ANTREAN GPU BERSAMA SUTTLEFISH (JEDA OTOMATIS)
+- AutoClipper dan Suttlefish memakai GPU yang sama. Supaya tidak render bersamaan (VRAM penuh ->
+  lambat/gagal), keduanya memakai satu "kunci GPU" bersama.
+- Kalau Suttlefish sedang membuat video, AutoClipper menampilkan "⏸ Dijeda: menunggu Suttlefish
+  selesai memakai GPU" lalu lanjut sendiri begitu Suttlefish selesai. Berlaku juga sebaliknya.
+- Status GPU tampil di bagian atas aplikasi (🚦). Kalau salah satu aplikasi ditutup paksa, kuncinya
+  kedaluwarsa sendiri setelah 60 detik.
+
 EFEK COLD OPEN (⏪)
 - 2 detik momen paling puncak diputar DULUAN di awal video, lalu kilatan putih, lalu klip dari
   awal. Teknik ini menahan penonton supaya tidak swipe (dipakai banyak clipper besar).

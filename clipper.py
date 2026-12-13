@@ -1819,6 +1819,17 @@ def process(urls_text, upload, opts, progress=None):
     if opts["manual"].strip() and len(sources) > 1:
         raise ValueError("Rentang manual hanya bisa dipakai untuk 1 video.")
 
+    import gpu_gate  # antrean GPU bersama dengan Suttlefish: tidak render bersamaan
+    label = (urls[0] if urls else Path(sources[0][1]).name)[:60]
+    ticket = gpu_gate.Ticket("AutoClipper", label)
+    ticket.acquire(on_wait=lambda msg, sec: progress and progress(0.0, desc=f"{msg} · {int(sec)} dtk"))
+    try:
+        return _process_sources(sources, opts, progress, ticket)
+    finally:
+        ticket.release()
+
+
+def _process_sources(sources, opts, progress, ticket):
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     job_root = WORK_DIR / stamp
     job_root.mkdir(parents=True, exist_ok=True)
@@ -1843,6 +1854,8 @@ def process(urls_text, upload, opts, progress=None):
                 z.write(fpath, fpath.relative_to(job_root))
     if progress:
         progress(1.0, desc="Selesai!")
+    if ticket.waited > 5:
+        logs.insert(0, f"⏸ Sempat dijeda {int(ticket.waited)} dtk menunggu aplikasi lain selesai memakai GPU.")
     logs.append(f"📁 Semua hasil: `{job_root}`")
     return gallery, rows, outputs + [str(zpath)], "\n\n".join(logs)
 

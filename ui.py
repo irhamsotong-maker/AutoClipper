@@ -162,6 +162,14 @@ def _theme(gr):
     return t
 
 
+def _gpu_status():
+    try:
+        import gpu_gate
+        return gpu_gate.status_text()
+    except Exception:
+        return "Antrean GPU"
+
+
 def hero_html(C, ver):
     hw = C.HW
     model, dev, _ = C.pick_whisper_setup(hw)
@@ -202,6 +210,7 @@ def hero_html(C, ver):
     <div class="ac-badge">💸 <b>100%</b> Gratis</div>
     <div class="ac-badge">🔒 Offline di PC Anda</div>
     <div class="ac-badge">🏷️ Versi <b>{html.escape(ver)}</b></div>
+    <div class="ac-badge" title="Antrean GPU bersama Suttlefish: kalau Suttlefish sedang render, AutoClipper menunggu otomatis (dan sebaliknya)">🚦 {html.escape(_gpu_status())}</div>
   </div>
 </div>
 <div class="ac-stats">{stats}</div>
