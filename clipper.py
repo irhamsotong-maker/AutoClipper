@@ -783,8 +783,9 @@ def clean_text(w):
 
 def build_ass(segments, start, end, out_path, mapper=None, subtitles=True, style="Kuning (TikTok)",
               size="Sedang", position="Bawah", hook_title=None, words_per_chunk=3, total_len=None,
-              hook_y=None):
+              hook_y=None, animate=False, emphasis=False, watermark=""):
     mp = mapper or (lambda t: t)
+    import effects
     primary, hl = SUB_STYLES.get(style, SUB_STYLES["Kuning (TikTok)"])
     fs = SUB_SIZES.get(size, 78)
     align, margin_v = {"Bawah": (2, 520), "Tengah": (5, 0), "Atas": (8, 380)}.get(position, (2, 520))
@@ -798,11 +799,15 @@ WrapStyle: 0
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Default,Arial Black,{fs},{primary},&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{max(4, fs // 13)},2,{align},60,60,{margin_v},1
 Style: Hook,Arial Black,64,&H00000000,&H000000FF,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,3,18,0,8,90,90,170,1
+Style: Mark,Arial,38,&H60FFFFFF,&H000000FF,&H90000000,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,9,40,40,40,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = []
+    if watermark and watermark.strip():
+        lines.append(f"Dialogue: 2,{ass_time(0)},{ass_time((total_len or 600) + 1)},Mark,,0,0,0,,"
+                     f"{clean_text(watermark)[:40]}")
     if hook_title:
         dur = min(4.0, total_len or 4.0)
         lines.append(f"Dialogue: 1,{ass_time(0)},{ass_time(dur)},Hook,,0,0,0,,"
@@ -839,6 +844,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 ce = max(ce, T(nxt["s"]))  # sambung ke potongan berikut supaya tidak berkedip
             else:
                 ce = ce + 0.25
+            first = True
             for k, w in enumerate(chunk):
                 ws = T(w["s"])
                 we = T(chunk[k + 1]["s"]) if k + 1 < len(chunk) else ce
@@ -847,8 +853,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 parts = []
                 for m, w2 in enumerate(chunk):
                     txt = clean_text(w2["w"]).upper().rstrip(",")
-                    parts.append(f"{{\\c{hl}&}}{txt}{{\\c{primary}&}}" if m == k else txt)
-                lines.append(f"Dialogue: 0,{ass_time(ws)},{ass_time(we)},Default,,0,0,0,,{' '.join(parts)}")
+                    hot = emphasis and effects.EMPHASIS.search(clean_text(w2["w"]).lower())
+                    if hot:  # kata penting: merah-oranye & sedikit lebih besar
+                        sc = 122 if m == k else 112
+                        parts.append(f"{{\\c&H00335CFF&\\fscx{sc}\\fscy{sc}}}{txt}"
+                                     f"{{\\c{primary}&\\fscx100\\fscy100}}")
+                    elif m == k:
+                        parts.append(f"{{\\c{hl}&}}{txt}{{\\c{primary}&}}")
+                    else:
+                        parts.append(txt)
+                pop = ""
+                if animate and first:  # potongan baru "muncul" membesar lalu mengecil
+                    pop = "{\\fscx70\\fscy70\\t(0,90,\\fscx112\\fscy112)\\t(90,170,\\fscx100\\fscy100)}"
+                first = False
+                lines.append(f"Dialogue: 0,{ass_time(ws)},{ass_time(we)},Default,,0,0,0,,{pop}{' '.join(parts)}")
     Path(out_path).write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -856,7 +874,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 # Render klip
 # --------------------------------------------------------------------------
 def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, use_nvenc,
-                intervals=None, facecam=None, scene=None):
+                intervals=None, facecam=None, scene=None, fx=None):
+    fx_cfg = fx or {}  # disimpan dulu: nama 'fx' dipakai lagi untuk posisi facecam di bawah
     W, H = 1080, 1920
     s, e = clip["start"], clip["end"]
     dur = e - s
@@ -965,17 +984,65 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
         graph += f";{cat}concat=n={k}:v=1:a={1 if has_audio else 0}[vc]" + ("[ac]" if has_audio else "")
         vlabel = "[vc]"
         alabel = "[ac]" if has_audio else None
-    if ass_path:
-        graph += f";{vlabel}ass={Path(ass_path).name}[v]"
-    else:
-        graph += f";{vlabel}null[v]"
+    # ---------------- Efek PRO ----------------
+    import effects
+    fx = fx_cfg
+    extra = []  # input tambahan (gambar emoji, logo, sound effect)
+
+    def add_input(path):
+        extra.extend(["-i", str(path)])
+        return len(extra) // 2  # indeks input (0 = video)
+
+    chain = []
+    if fx.get("color"):
+        chain.append(effects.color_filter())
+    if fx.get("zoom"):
+        chain.append(effects.zoom_filter(fx["zoom"]))
+    chain.append(f"ass={Path(ass_path).name}" if ass_path else "null")
+    graph += f";{vlabel}{','.join(chain)}[fx0]"
+    cur, n_ = "[fx0]", 0
+    for (t0, t1, png, ey) in fx.get("emoji", []):
+        i = add_input(png)
+        n_ += 1
+        graph += (f";{cur}[{i}:v]overlay=x=(W-w)/2:y='{ey}-50*max(0,1-(t-{t0:.3f})/0.2)'"
+                  f":enable='between(t,{t0:.3f},{t1:.3f})'[fx{n_}]")
+        cur = f"[fx{n_}]"
+    if fx.get("logo"):
+        i = add_input(fx["logo"])
+        graph += f";[{i}:v]scale=150:-1,format=rgba,colorchannelmixer=aa=0.85[lg];{cur}[lg]overlay=x=30:y=30[fxl]"
+        cur = "[fxl]"
+    if fx.get("bar") and fx.get("total"):
+        T_ = fx["total"]
+        graph += (f";color=c=0xEC4899:s=1080x10:r=30[pbc];{cur}drawbox=x=0:y=ih-10:w=iw:h=10:"
+                  f"color=black@0.5:t=fill[pbk];[pbk][pbc]overlay=x='-w+w*t/{T_:.3f}':y=H-10:shortest=1[fxb]")
+        cur = "[fxb]"
+    graph += f";{cur}null[v]"
+
+    sfx = fx.get("sfx")
+    if sfx and alabel:
+        A = "[0:a]" if alabel == "0:a?" else alabel
+        mix = [A]
+        wi = add_input(sfx["whoosh"])
+        graph += f";[{wi}:a]volume=0.5,apad[sw]"
+        mix.append("[sw]")
+        booms = sfx.get("booms", [])
+        if booms:
+            bi = add_input(sfx["boom"])
+            graph += f";[{bi}:a]asplit={len(booms)}" + "".join(f"[bs{k}]" for k in range(len(booms)))
+            for k, tb in enumerate(booms):
+                ms = int(tb * 1000)
+                graph += f";[bs{k}]adelay={ms}|{ms},volume=0.75,apad[bd{k}]"
+                mix.append(f"[bd{k}]")
+        K = len(mix)
+        graph += f";{''.join(mix)}amix=inputs={K}:duration=first:dropout_transition=0,volume={K}[aout]"
+        alabel = "[aout]"
 
     def enc_args(nv):
         if nv:
             return ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21", "-b:v", "0"]
         return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21"]
 
-    base = ["-ss", f"{s:.3f}", "-t", f"{dur:.3f}", "-i", str(video),
+    base = ["-ss", f"{s:.3f}", "-t", f"{dur:.3f}", "-i", str(video)] + extra + [
             "-filter_complex", graph, "-map", "[v]"]
     if alabel:
         base += ["-map", alabel, "-c:a", "aac", "-b:a", "160k"]
@@ -1147,6 +1214,23 @@ def process_one(url, upload, opts, prog, job_root):
     # --- render ---
     uses_facecam = bool(scene.get("facecam")) and (opts["crop"].startswith("Otomatis")
                                                    or opts["crop"].startswith("Facecam"))
+    import effects
+    fx_on = any(opts.get(k) for k in ("fx_color", "fx_zoom", "fx_emoji", "fx_sfx", "fx_bar")) or opts.get("logo")
+    loud_db = None
+    if has_audio and opts.get("fx_zoom"):
+        try:
+            loud_db = game_mode.loudness_track(FFMPEG, video, cdir, NO_WINDOW)
+        except Exception as ex:
+            print("Peta kenyaringan gagal:", ex)
+    sfx_files = None
+    if opts.get("fx_sfx") and has_audio:
+        try:
+            sfx_files = effects.ensure_sfx()
+        except Exception as ex:
+            print("Sound effect gagal dibuat:", ex)
+    fs_ = SUB_SIZES.get(opts["sub_size"], 78)
+    emoji_y = {"Bawah": 1920 - 520 - 2 * fs_ - 250, "Tengah": 960 - fs_ - 280,
+               "Atas": 380 + fs_ + 40}.get(opts["sub_pos"], 1100)
     outputs, gallery, rows, captions = [], [], [], []
     p = prog.sub(0.75, 1.0)
     for k, c in enumerate(clips, 1):
@@ -1175,15 +1259,34 @@ def process_one(url, upload, opts, prog, job_root):
         name = f"{k:02d}_{safe_name(c['title'])}"
         mapper = make_time_mapper(intervals) if intervals else None
         final_len = sum(b - a for a, b in intervals) if intervals else c["end"] - c["start"]
+        fx = None
+        if fx_on:
+            wds = effects.clip_words(segments, c["start"], c["end"], mapper)
+            pl = effects.plan(wds, loud_db, c["start"], c["end"], mapper, final_len)
+            fx = {"color": opts.get("fx_color"), "bar": opts.get("fx_bar"), "total": final_len}
+            if opts.get("fx_zoom"):
+                fx["zoom"] = pl["zoom"]
+            if opts.get("fx_emoji"):
+                fx["emoji"] = []
+                for t0, t1, emo in pl["emoji"]:
+                    png = effects.emoji_png(emo)
+                    if png:
+                        fx["emoji"].append((t0, t1, png, emoji_y))
+            if sfx_files:
+                fx["sfx"] = {"whoosh": sfx_files[0], "boom": sfx_files[1],
+                             "booms": pl["zoom"][:3] if opts.get("fx_zoom") else []}
+            if opts.get("logo"):
+                fx["logo"] = opts["logo"]
         ass = None
-        if (opts["subtitles"] and segments) or opts["hook_title"]:
+        if (opts["subtitles"] and segments) or opts["hook_title"] or (opts.get("watermark") or "").strip():
             ass = job / f"{name}.ass"
             build_ass(segments, c["start"], c["end"], ass, mapper, opts["subtitles"] and bool(segments),
                       opts["sub_style"], opts["sub_size"], opts["sub_pos"],
                       c["title"] if opts["hook_title"] else None, total_len=final_len,
-                      hook_y=640 if uses_facecam else None)
+                      hook_y=640 if uses_facecam else None, animate=bool(opts.get("fx_anim")),
+                      emphasis=bool(opts.get("fx_anim")), watermark=opts.get("watermark") or "")
         out = job / f"{name}.mp4"
-        render_clip(video, w, h, has_audio, c, out, opts["crop"], ass, HW["nvenc"], intervals, None, scene)
+        render_clip(video, w, h, has_audio, c, out, opts["crop"], ass, HW["nvenc"], intervals, None, scene, fx)
         if ass:
             try:
                 ass.unlink()

@@ -277,6 +277,10 @@ def cards_html(gal, rows):
     return f'<div class="ac-grid">{"".join(cards)}</div>'
 
 
+FX_NAMES = ["💬 Subtitle animasi", "😱 Emoji otomatis", "🔍 Zoom otomatis", "🔊 Sound effect",
+            "▬ Progress bar", "🎨 Warna lebih hidup"]
+
+
 def step(n, title, hint=""):
     return f'<div class="ac-step"><i>{n}</i>{title}{f"<small>{hint}</small>" if hint else ""}</div>'
 
@@ -287,11 +291,15 @@ def build(C):
     import inspect
 
     def run(urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook, silence,
-            ai, wm, manual, progress=gr.Progress()):
+            ai, wm, manual, fx_list, watermark, logo, progress=gr.Progress()):
+        fxs = set(fx_list or [])
         opts = dict(content=content, game=game, game_voice=gvoice, n_clips=n, min_len=mn, max_len=mx,
                     language=lang, crop=crop, subtitles=subs,
                     sub_style=style, sub_size=size, sub_pos=pos, hook_title=hook, remove_silence=silence,
-                    ai_mode=ai, whisper=wm, manual=manual or "")
+                    ai_mode=ai, whisper=wm, manual=manual or "",
+                    fx_anim=FX_NAMES[0] in fxs, fx_emoji=FX_NAMES[1] in fxs, fx_zoom=FX_NAMES[2] in fxs,
+                    fx_sfx=FX_NAMES[3] in fxs, fx_bar=FX_NAMES[4] in fxs, fx_color=FX_NAMES[5] in fxs,
+                    watermark=(watermark or "").strip(), logo=logo or None)
         try:
             gal, rows, files, log = C.process(urls, upload, opts, progress)
         except Exception as e:
@@ -367,6 +375,14 @@ def build(C):
                                       label="Pemilih momen")
                         manual = gr.Textbox(label="Rentang manual (opsional, 1 video)", lines=2,
                                             placeholder="1:20-2:05 Judul klip\n10:00-10:45")
+                with gr.Group(elem_classes="ac-card"):
+                    gr.HTML(elem_classes="ac-plain", value=step(5, "Efek PRO", "bikin klip lebih hidup"))
+                    fx_list = gr.CheckboxGroup(FX_NAMES, value=list(FX_NAMES), show_label=False, container=False,
+                                               elem_classes="ac-tiles four")
+                    watermark = gr.Textbox(label="Watermark teks (opsional)", placeholder="@namaakunmu",
+                                           max_lines=1)
+                    logo = gr.File(label="Logo (opsional, PNG transparan) — tampil di pojok kiri atas",
+                                   file_types=["image"], type="filepath", height=110)
                 btn = gr.Button("✨  Buat Klip Sekarang", variant="primary", size="lg", elem_classes="ac-go")
                 folder_btn = gr.Button("📂  Buka folder hasil", size="sm", elem_classes="ac-ghost")
 
@@ -394,6 +410,7 @@ def build(C):
                     gr.update(value=15 if g else (20 if st else 25)), gr.update(value=45 if g else 60))
 
         def run_wrap(urls, upload, content, *rest, progress=gr.Progress()):
+            # rest = (..., manual, fx_list, watermark, logo)
             return run(urls, upload, names.get(content, content), *rest, progress=progress)
 
         content.change(on_content, content, [game_box, crop, silence, mn, mx])
@@ -401,7 +418,7 @@ def build(C):
                   js="() => { const el = document.querySelector('.ac-right');"
                      " if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); }")
         btn.click(run_wrap, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos,
-                             hook, silence, ai, wm, manual],
+                             hook, silence, ai, wm, manual, fx_list, watermark, logo],
                   [empty, gallery, files, status])
         folder_btn.click(C.open_folder, None, None)
 

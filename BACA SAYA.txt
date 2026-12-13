@@ -24,6 +24,17 @@ FITUR PRO
 - AI lokal (Ollama) membaca video panjang per bagian, jadi video 1-3 jam pun bisa.
 - Tombol "Buka folder hasil".
 
+EFEK PRO (panel 5)
+- Subtitle animasi: tiap potongan muncul membesar; kata penting (anjir, serem, savage,
+  rahasia, uang, ...) berwarna merah-oranye & lebih besar.
+- Emoji otomatis sesuai kata: serem 😱, anjir/gila 🤯, ngakak 😂, savage/kill 🔥, uang 💰, ...
+- Zoom otomatis 12% di momen teriakan/kaget/suara paling keras.
+- Sound effect: "whoosh" di awal klip & "boom" saat zoom. Suara dibuat sendiri oleh program
+  (bebas hak cipta). Mau pakai suara sendiri? Taruh file whoosh.wav / boom.wav di folder "efek".
+- Progress bar pink di bawah layar, warna lebih hidup & tajam.
+- Watermark teks (@akunmu) di pojok kanan atas dan/atau logo PNG di pojok kiri atas.
+- Semua efek bisa dinyalakan/dimatikan satu per satu.
+
 MODE STREAMING GAME (ngobrol sambil main) - BARU
 - Untuk live/rekaman main game sambil ngobrol (Roblox horror, Minecraft, ML sambil ngobrol, dll.).
 - Momen dinilai dari omongan/reaksi Anda + aksi di game sekaligus. Pembukaan (salam, absen,
