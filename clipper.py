@@ -1822,8 +1822,13 @@ def process(urls_text, upload, opts, progress=None):
     import gpu_gate  # antrean GPU bersama dengan Suttlefish: tidak render bersamaan
     label = (urls[0] if urls else Path(sources[0][1]).name)[:60]
     ticket = gpu_gate.Ticket("AutoClipper", label)
-    ticket.acquire(on_wait=lambda msg, sec: progress and progress(0.0, desc=f"{msg} · {int(sec)} dtk"))
+    wait_cb = lambda msg, sec: progress and progress(0.0, desc=f"{msg} · {int(sec)} dtk")  # noqa: E731
+    ticket.acquire(on_wait=wait_cb)
     try:
+        if opts.get("ai_mode") in ("Otomatis", "AI lokal (Ollama)") or opts.get("local_vision"):
+            gpu_gate.ensure_ollama()  # Ollama harus selalu jalan: nyalakan kalau mati
+        # kapasitas: VRAM (Whisper + AI) / RAM / disk / suhu GPU; VRAM menganggur dikosongkan dulu
+        _, ticket.notes = gpu_gate.wait_capacity("AutoClipper", 3.5, WORK_DIR, on_wait=wait_cb)
         return _process_sources(sources, opts, progress, ticket)
     finally:
         ticket.release()
@@ -1854,6 +1859,8 @@ def _process_sources(sources, opts, progress, ticket):
                 z.write(fpath, fpath.relative_to(job_root))
     if progress:
         progress(1.0, desc="Selesai!")
+    for n in getattr(ticket, "notes", None) or []:
+        logs.insert(0, n)
     if ticket.waited > 5:
         logs.insert(0, f"⏸ Sempat dijeda {int(ticket.waited)} dtk menunggu aplikasi lain selesai memakai GPU.")
     logs.append(f"📁 Semua hasil: `{job_root}`")

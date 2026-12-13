@@ -165,7 +165,8 @@ def _theme(gr):
 def _gpu_status():
     try:
         import gpu_gate
-        return gpu_gate.status_text()
+        cap = gpu_gate.capacity_text()
+        return gpu_gate.status_text() + (f" · {cap}" if cap else "")
     except Exception:
         return "Antrean GPU"
 

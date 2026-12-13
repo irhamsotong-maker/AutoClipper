@@ -208,6 +208,14 @@ ANTREAN GPU BERSAMA SUTTLEFISH (JEDA OTOMATIS)
 - Status GPU tampil di bagian atas aplikasi (🚦). Kalau salah satu aplikasi ditutup paksa, kuncinya
   kedaluwarsa sendiri setelah 60 detik.
 
+CEK KAPASITAS SEBELUM RENDER (SUPAYA TIDAK MACET)
+- Sebelum membuat klip, AutoClipper mengecek VRAM kosong (±3,5 GB untuk Whisper + AI), RAM (min 4 GB),
+  suhu GPU (< 85 °C) dan disk (< 10 GB: peringatan, < 5 GB: ditahan dengan pesan).
+- Kalau VRAM kurang: model Ollama yang menganggur dilepas dari VRAM (Ollama TETAP jalan dan memuatnya
+  lagi saat dipakai), lalu model ComfyUI yang menganggur. Render aplikasi lain tidak pernah diganggu.
+- Ollama selalu jalan: kalau mati, dinyalakan otomatis sebelum klip dibuat.
+- Tidak macet selamanya: setelah menunggu 10 menit, tetap dicoba. Status VRAM/RAM/suhu tampil di 🚦.
+
 EFEK COLD OPEN (⏪)
 - 2 detik momen paling puncak diputar DULUAN di awal video, lalu kilatan putih, lalu klip dari
   awal. Teknik ini menahan penonton supaya tidak swipe (dipakai banyak clipper besar).
