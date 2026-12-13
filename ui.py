@@ -335,7 +335,7 @@ def cards_html(gal, rows):
 
 FX_NAMES = ["💬 Subtitle animasi", "😱 Emoji otomatis", "🔍 Zoom otomatis", "🔊 Sound effect",
             "▬ Progress bar", "🎨 Warna lebih hidup", "🗣️ Zoom wajah saat teriak", "🖼️ Cover otomatis",
-            "⏪ Cold open (teaser di awal)"]
+            "⏪ Cold open (teaser di awal)", "🎧 Audio pro (-14 LUFS)", "✨ Pertajam gambar"]
 AI_MODES = ["Otomatis", "AI lokal (Ollama)", "Claude API (berbayar)", "Algoritma bawaan"]
 CLAUDE_MODELS = ["Sonnet 5.5 (disarankan)", "Haiku 5.5 (paling hemat)", "Opus 5.5 (kualitas tertinggi)"]
 
@@ -419,6 +419,7 @@ def build(C):
                     fx_anim=FX_NAMES[0] in fxs, fx_emoji=FX_NAMES[1] in fxs, fx_zoom=FX_NAMES[2] in fxs,
                     fx_sfx=FX_NAMES[3] in fxs, fx_bar=FX_NAMES[4] in fxs, fx_color=FX_NAMES[5] in fxs,
                     fx_facezoom=FX_NAMES[6] in fxs, fx_cover=FX_NAMES[7] in fxs, fx_coldopen=FX_NAMES[8] in fxs,
+                    fx_audio=FX_NAMES[9] in fxs, fx_sharpen=FX_NAMES[10] in fxs,
                     claude_model=claude_model, claude_vision=bool(claude_vision), local_vision=bool(local_vision),
                     series_parts=SERIES.index(series) + 1 if series in SERIES else 1,
                     watermark=(watermark or "").strip(), logo=logo or None,
@@ -525,7 +526,7 @@ def build(C):
                                                  "Besar = fokus reaksi, Pojok = fokus gameplay")
                     with gr.Row():
                         hook = gr.Checkbox(value=True, label="Judul hook di awal")
-                        silence = gr.Checkbox(value=True, label="Hapus jeda hening")
+                        silence = gr.Checkbox(value=True, label="Hapus jeda & eee/emm")
                         subs = gr.Checkbox(value=True, label="Subtitle otomatis")
                     with gr.Row():
                         style = gr.Dropdown(list(C.SUB_STYLES), value="Kuning (TikTok)", label="Warna subtitle")
@@ -539,6 +540,10 @@ def build(C):
                                               "large-v3"], value="Otomatis", label="Model Whisper")
                         manual = gr.Textbox(label="Rentang manual (opsional, 1 video)", lines=2,
                                             placeholder="1:20-2:05 Judul klip\n10:00-10:45")
+                    import pro_algos as _pa
+                    with gr.Accordion(f"📚 {len(_pa.ALGO_LIST)} algoritma clipper profesional yang aktif", open=False):
+                        gr.Markdown("\n".join(f"{k}. {a}" + (" 🆕" if k > 20 else "")
+                                               for k, a in enumerate(_pa.ALGO_LIST, 1)))
                 with gr.Group(elem_classes="ac-card"):
                     gr.HTML(elem_classes="ac-plain", value=step(5, "Efek PRO", "bikin klip lebih hidup"))
                     fx_list = gr.CheckboxGroup(FX_NAMES, value=list(FX_NAMES), show_label=False, container=False,

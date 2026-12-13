@@ -412,10 +412,12 @@ def heuristic_highlights(segments, n_clips, min_len, max_len, energy, action=Non
         return [{"start": s0, "end": min(segments[-1]["end"], s0 + max_len),
                  "title": smart_title(segments[:3]), "score": 50}]
     import teacher
+    import pro_algos as pro
     guru = teacher.Model()
+    ctx = pro.Context(segments, energy, HOOK_WORDS, STOPWORDS)
 
     def total(i, j):
-        sc = score_window(segments, i, j, energy, action, duration)
+        sc = score_window(segments, i, j, energy, action, duration) + pro.score(ctx, i, j)
         if (pref is not None and pref.ok) or guru.ok:
             f = pref_features(segments, segments[i]["start"], segments[j]["end"], duration, action)
             if pref is not None and pref.ok:  # selera Anda dari 👍/👎
@@ -428,9 +430,12 @@ def heuristic_highlights(segments, n_clips, min_len, max_len, energy, action=Non
     chosen, picked = [], []
     for sc, i, j in scored:
         s, e = segments[i]["start"], segments[j]["end"]
-        if fits(s, e, chosen):
+        # keragaman: jangan pilih klip yang isinya mirip klip yang sudah terpilih
+        if fits(s, e, chosen) and all(pro.similarity(ctx, (i, j), (pi, pj)) < 0.45 for _, pi, pj, _ in picked):
             pct = 100 if hi == lo else int(40 + 59 * (sc - lo) / (hi - lo))
-            chosen.append({"start": s, "end": e, "title": "", "score": pct})
+            why = pro.top_signals(ctx, i, j)
+            chosen.append({"start": s, "end": e, "title": "", "score": pct,
+                           "reason": ("Dipilih algoritma karena: " + ", ".join(why)) if why else ""})
             picked.append((sc, i, j, chosen[-1]))
         if len(chosen) >= n_clips:
             break
@@ -652,7 +657,7 @@ def face_track(video, start, end, src_w, src_h, crop_w, offset_x=0, min_face_w=0
 # --------------------------------------------------------------------------
 # Hapus jeda / jump cut
 # --------------------------------------------------------------------------
-def keep_intervals(segments, s, e, max_gap=0.45, pad=0.12, quiet=None, qstep=0.1):
+def keep_intervals(segments, s, e, max_gap=0.45, pad=0.12, quiet=None, qstep=0.1, fillers=True):
     """Bagian klip yang dipertahankan (waktu relatif klip).
     Jeda antar kata > max_gap dibuang, TAPI kalau 'quiet' (peta hening per 0,1 dtk) tersedia,
     hanya bagian yang benar-benar hening yang dibuang - suara game/musik/reaksi tetap ada."""
@@ -679,8 +684,14 @@ def keep_intervals(segments, s, e, max_gap=0.45, pad=0.12, quiet=None, qstep=0.1
                 run = None
         if run is not None and (min(i1, len(quiet)) - run) * qstep > 0.35:
             cuts.append((run * qstep, min(i1, len(quiet)) * qstep))
+    if fillers:  # kata pengisi "eee", "emm", "anu" dipotong seperti jump cut
+        import pro_algos
+        cuts += pro_algos.filler_cuts(words, s, e)
+    cuts.sort()
     out, cur = [], 0.0
     for c0, c1 in cuts:
+        if c0 - s < cur:  # tumpang tindih dengan potongan sebelumnya
+            c0 = cur + s
         c0, c1 = max(0.0, c0 - s), min(e - s, c1 - s)
         if c1 <= c0:
             continue
@@ -777,7 +788,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if s["end"] < start or s["start"] > end:
                 continue
             if s["words"]:
-                words += [w for w in s["words"] if w["e"] > start and w["s"] < end]
+                import pro_algos
+                words += [w for w in s["words"] if w["e"] > start and w["s"] < end
+                          and not pro_algos.is_filler(w["w"])]
             else:
                 toks = s["text"].split()
                 d = (s["end"] - s["start"]) / max(1, len(toks))
@@ -1012,6 +1025,8 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
                   f"[fzt]crop={W}:{stack_hf}:0:0,{effects.zoom_filter(fx['zoom_times'], 0.25, W, stack_hf, 0.45)}[fzt2];"
                   f"[fzb]crop={W}:{HG_}:0:{stack_hf}[fzb2];[fzt2][fzb2]vstack=2[vfz]")
         vlabel, chain = "[vfz]", []
+    if fx.get("sharpen"):
+        chain.append(effects_sharpen())
     chain.append(f"ass={Path(ass_path).name}" if ass_path else "null")
     graph += f";{vlabel}{','.join(chain)}[fx0]"
     cur, n_ = "[fx0]", 0
@@ -1051,6 +1066,12 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
         graph += f";{''.join(mix)}amix=inputs={K}:duration=first:dropout_transition=0,volume={K}[aout]"
         alabel = "[aout]"
 
+    if fx.get("audio_pro") and alabel:
+        import pro_algos
+        A = "[0:a]" if alabel == "0:a?" else alabel
+        graph += f";{A}{pro_algos.AUDIO_PRO}[apro]"
+        alabel = "[apro]"
+
     def enc_args(nv):
         if nv:
             return ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "21", "-b:v", "0"]
@@ -1074,6 +1095,11 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
                 (Path(cwd) / tmpf).unlink()
             except Exception:
                 pass
+
+
+def effects_sharpen():
+    import pro_algos
+    return pro_algos.SHARPEN
 
 
 def effects_mask(w, h, r, rgba=False):
@@ -1664,6 +1690,8 @@ def process_one(url, upload, opts, prog, job_root):
         out = job / f"{name}.mp4"
         fx = fx or {}
         fx["facecam_size"] = opts.get("facecam_size", "1/3")
+        fx["audio_pro"] = bool(opts.get("fx_audio"))
+        fx["sharpen"] = bool(opts.get("fx_sharpen"))
         tpl_added = 0.0
         render_clip(video, w, h, has_audio, c, out, opts["crop"], ass, HW["nvenc"], intervals, None, scene, fx)
         if tpl_intro or tpl_outro:
@@ -1702,6 +1730,12 @@ def process_one(url, upload, opts, prog, job_root):
             except Exception as ex:
                 print("Cold open gagal:", ex)
                 log.append(f"⚠️ Cold open klip {k} gagal: {str(ex)[:120]}")
+        if opts.get("fx_audio") and has_audio:
+            try:
+                import pro_algos
+                pro_algos.normalize_lufs(FFMPEG, out, run_ffmpeg, -14.0, NO_WINDOW)
+            except Exception as ex:
+                print("Normalisasi audio gagal:", ex)
         try:
             safezone_preview(out, out.with_name(out.stem + "_safezone.jpg"),
                              at=co_added + (1.8 if tpl_intro and tpl_added - co_added >= 1.8 else 0)

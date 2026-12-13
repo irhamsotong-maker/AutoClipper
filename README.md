@@ -12,6 +12,7 @@ Aplikasi clipper video **gratis & offline** untuk Windows. Tempel link (YouTube,
 - Otak AI opsional **Claude API (berbayar)**: memilih momen viral, hook, caption TikTok/Reels/Shorts, alasan & skor (± $0.08 per stream 1 jam dengan Sonnet). API key disimpan lokal, tidak pernah ke GitHub.
 - AI lokal (Ollama) kini juga membuat hook, caption per platform, alasan, suasana & titik cold open; opsional **melihat gambar** dengan model vision lokal.
 - **Guru Claude**: AI lokal belajar dari pilihan & gaya tulisan Claude setiap kali mode Claude dipakai.
+- **36 algoritma clipper profesional** (deteksi tawa/teriakan, hook 3 detik, payoff, hot take, storytime, anti-kembar, hapus eee/emm, audio -14 LUFS, pertajam gambar, dll.).
 - Efek **Cold open**: 2 detik momen puncak diputar di awal klip.
 - **Mode Game** (Mobile Legends, PUBG, GTA, Free Fire, Valorant): deteksi momen dari suara aksi, gerakan layar, dan announcer ("Savage", "Maniac", "Winner Winner Chicken Dinner").
 - Layout: ikuti wajah, blur background, gameplay kotak tengah, facecam + gameplay.

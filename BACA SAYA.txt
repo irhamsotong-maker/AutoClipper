@@ -187,6 +187,19 @@ GURU CLAUDE: AI LOKAL BELAJAR DARI CLAUDE
 - Jadi: pakai Claude sesekali (misal video penting), sehari-hari pakai lokal gratis.
 - Status "👨‍🏫 Guru Claude" tampil di kartu Otak AI. Hapus file efek\guru.json untuk mengulang.
 
+36 ALGORITMA CLIPPER PROFESIONAL
+- Daftar lengkap: Pengaturan lanjutan -> "📚 36 algoritma clipper profesional yang aktif".
+- 16 yang baru (gratis & offline, semua mode):
+    Penilaian momen: deteksi tawa, teriakan (lonjakan volume), bicara makin cepat, payoff/klimaks
+    di akhir klip, hook 3 detik pertama, pertanyaan -> jawaban, angka & daftar ("3 cara",
+    "Rp 5 juta"), opini panas, cerita (storytime), penalti baca donasi & obrolan teknis
+    (mic, lag, setting), koherensi topik, durasi emas 22-40 detik, keragaman antar klip.
+    Penyuntingan: hapus kata pengisi "eee/emm/anu" (ikut centang "Hapus jeda & eee/emm"),
+    🎧 Audio pro (EQ suara + kompresor + kenyaringan standar -14 LUFS tanpa pecah),
+    ✨ Pertajam gambar.
+- Klip pilihan algoritma kini juga menampilkan alasan di kartu (contoh: "ada tawa, klimaks di
+  akhir, durasi pas").
+
 EFEK COLD OPEN (⏪)
 - 2 detik momen paling puncak diputar DULUAN di awal video, lalu kilatan putih, lalu klip dari
   awal. Teknik ini menahan penonton supaya tidak swipe (dipakai banyak clipper besar).
