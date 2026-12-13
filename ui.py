@@ -340,6 +340,23 @@ AI_MODES = ["Otomatis", "AI lokal (Ollama)", "Claude API (berbayar)", "Algoritma
 CLAUDE_MODELS = ["Sonnet 5.5 (disarankan)", "Haiku 5.5 (paling hemat)", "Opus 5.5 (kualitas tertinggi)"]
 
 
+def local_status():
+    try:
+        import local_ai
+        import teacher
+        ms = local_ai.models()
+    except Exception:
+        return ""
+    if not ms:
+        return ("🟡 Ollama belum berjalan / belum ada model. Install dari ollama.com lalu di CMD: "
+                "`ollama pull qwen3:8b` (teks) dan opsional `ollama pull qwen2.5vl:7b` (melihat gambar).")
+    vm = local_ai.vision_model()
+    g = teacher.summary()
+    return (f"🟢 Model lokal: **{', '.join(ms[:4])}**"
+            + (f" · 👁️ vision: **{vm}**" if vm else " · 👁️ belum ada model vision")
+            + (f"\n\n{g}" if g else "\n\n👨‍🏫 Pakai Claude API sesekali — AI lokal otomatis belajar dari pilihannya."))
+
+
 def claude_status(st=None):
     import effects
     import claude_ai
@@ -392,7 +409,7 @@ def build(C):
 
     def run(urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook, silence,
             ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta, lut_mode, lut_name, lut_strength,
-            facecam_size, series, claude_model, claude_vision, progress=gr.Progress()):
+            facecam_size, series, claude_model, claude_vision, local_vision, progress=gr.Progress()):
         fxs = set(fx_list or [])
         tps = set(tpl_list or [])
         opts = dict(content=content, game=game, game_voice=gvoice, n_clips=n, min_len=mn, max_len=mx,
@@ -402,7 +419,7 @@ def build(C):
                     fx_anim=FX_NAMES[0] in fxs, fx_emoji=FX_NAMES[1] in fxs, fx_zoom=FX_NAMES[2] in fxs,
                     fx_sfx=FX_NAMES[3] in fxs, fx_bar=FX_NAMES[4] in fxs, fx_color=FX_NAMES[5] in fxs,
                     fx_facezoom=FX_NAMES[6] in fxs, fx_cover=FX_NAMES[7] in fxs, fx_coldopen=FX_NAMES[8] in fxs,
-                    claude_model=claude_model, claude_vision=bool(claude_vision),
+                    claude_model=claude_model, claude_vision=bool(claude_vision), local_vision=bool(local_vision),
                     series_parts=SERIES.index(series) + 1 if series in SERIES else 1,
                     watermark=(watermark or "").strip(), logo=logo or None,
                     tpl_intro=TPL_NAMES[0] in tps, tpl_outro=TPL_NAMES[1] in tps,
@@ -481,6 +498,12 @@ def build(C):
                                                     placeholder="sk-ant-... (kosongkan kalau tidak diganti)", scale=4)
                             claude_save = gr.Button("💾 Simpan & tes", scale=1, elem_classes="ac-ghost")
                         claude_msg = gr.Markdown(claude_status(_st))
+                    with gr.Group(visible=_ai0 in (AI_MODES[0], AI_MODES[1])) as local_box:
+                        local_vision = gr.Checkbox(value=bool(_st.get("local_vision", False)),
+                                                   label="👁️ AI lokal melihat gambar (model vision Ollama)",
+                                                   info="Lebih paham kejadian di layar, tapi +1-3 menit. "
+                                                        "Butuh model vision, misal: ollama pull qwen2.5vl:7b")
+                        local_msg = gr.Markdown(local_status())
                 with gr.Group(elem_classes="ac-card"):
                     gr.HTML(elem_classes="ac-plain", value=step(3, "Klip", "jumlah & durasi"))
                     n = gr.Slider(1, 20, value=5, step=1, label="Jumlah klip per video")
@@ -613,13 +636,15 @@ def build(C):
                      " if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); }")
         btn.click(run_wrap, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos,
                              hook, silence, ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta,
-                             lut_mode, lut_name, lut_strength, facecam_size, series, claude_model, claude_vision],
+                             lut_mode, lut_name, lut_strength, facecam_size, series, claude_model, claude_vision,
+                             local_vision],
                   [empty, gallery, files, status, pref_md])
 
-        def on_ai(mode, model, vision):
+        def on_ai(mode, model, vision, lvision):
             import effects
-            effects.save_settings(ai_mode=mode, claude_model=model, claude_vision=bool(vision))
-            return gr.update(visible=mode == AI_MODES[2])
+            effects.save_settings(ai_mode=mode, claude_model=model, claude_vision=bool(vision),
+                                  local_vision=bool(lvision))
+            return gr.update(visible=mode == AI_MODES[2]), gr.update(visible=mode in (AI_MODES[0], AI_MODES[1]))
 
         def on_claude_save(key, model, vision):
             import effects
@@ -636,9 +661,9 @@ def build(C):
                 msg += " Key ini tidak disimpan."
             return gr.update(value=""), ("" if ok else "⚠️ ") + msg + "\n\n" + claude_status()
 
-        ai.change(on_ai, [ai, claude_model, claude_vision], claude_box)
-        claude_model.change(on_ai, [ai, claude_model, claude_vision], claude_box)
-        claude_vision.change(on_ai, [ai, claude_model, claude_vision], claude_box)
+        _ai_in = [ai, claude_model, claude_vision, local_vision]
+        for _c in _ai_in:
+            _c.change(on_ai, _ai_in, [claude_box, local_box])
         claude_save.click(on_claude_save, [claude_key, claude_model, claude_vision], [claude_key, claude_msg])
 
         def on_rate(payload):

@@ -335,38 +335,11 @@ def select_clips(segments, n, min_len, max_len, key, model="claude-sonnet-5-5", 
         if not tool_in:
             raise ClaudeError("Claude tidak mengembalikan daftar klip.")
         info["raw"].append(tool_in)
+        info.setdefault("dataset", []).append({"transkrip": "\n".join(ch), "jawaban": tool_in, "model": model})
         for c in tool_in.get("clips", []):
-            try:
-                i, j = int(c["from"]), int(c["to"])
-            except Exception:
-                continue
-            i, j = max(0, min(i, j)), min(len(segments) - 1, max(i, j))
-            s, e = _snap(segments, i, j, c.get("start_s"), c.get("end_s"))
-            while e - s < min_len and j < len(segments) - 1:
-                j += 1
-                e = segments[j]["end"]
-            while e - s > max_len and j > i:
-                j -= 1
-                e = segments[j]["end"]
-            if e - s < min_len * 0.6:
-                continue
-            tags = c.get("hashtags") or []
-            tags = ["#" + str(t).lstrip("#").replace(" ", "") for t in tags if str(t).strip()][:8]
-            cold = c.get("cold_open_s")
-            if not isinstance(cold, (int, float)) or not (s + 0.8 <= cold <= e - 0.6):
-                cold = None
-            found.append({
-                "start": s, "end": e, "title": (c.get("hook_text") or c.get("title") or "").strip()[:90],
-                "post_title": (c.get("title") or "").strip()[:90],
-                "caption": (c.get("caption_tiktok") or "").strip()[:500],
-                "caption_reels": (c.get("caption_reels") or "").strip()[:500],
-                "title_shorts": (c.get("title_shorts") or c.get("title") or "").strip()[:100],
-                "hashtags": tags, "mood": c.get("mood") if c.get("mood") in MOODS else None,
-                "reason": (c.get("reason") or "").strip()[:300],
-                "scores": c.get("scores") or {},
-                "score": max(1, min(100, int(c.get("viral_score") or 70))),
-                "cold_open": cold, "by": "claude",
-            })
+            cl = clip_from_ai(c, segments, min_len, max_len, "claude")
+            if cl:
+                found.append(cl)
     found.sort(key=lambda c: c["score"], reverse=True)
     clips = []
     for c in found:
@@ -375,6 +348,55 @@ def select_clips(segments, n, min_len, max_len, key, model="claude-sonnet-5-5", 
         if len(clips) >= n:
             break
     return clips, info
+
+
+def clip_from_ai(c, segments, min_len, max_len, by):
+    """Ubah satu jawaban AI (Claude / Ollama) menjadi klip yang aman dipakai. None kalau tidak valid."""
+    try:
+        i, j = int(c["from"]), int(c["to"])
+    except Exception:
+        return None
+    i, j = max(0, min(i, j)), min(len(segments) - 1, max(i, j))
+    def num(x):
+        try:
+            return float(x)
+        except (TypeError, ValueError):
+            return None
+    s, e = _snap(segments, i, j, num(c.get("start_s")), num(c.get("end_s")))
+    while e - s < min_len and j < len(segments) - 1:
+        j += 1
+        e = segments[j]["end"]
+    while e - s > max_len and j > i:
+        j -= 1
+        e = segments[j]["end"]
+    if e - s < min_len * 0.6:
+        return None
+    tags = c.get("hashtags") or []
+    if isinstance(tags, str):
+        tags = tags.replace(",", " ").split()
+    tags = ["#" + str(t).lstrip("#").replace(" ", "") for t in tags if str(t).strip().lstrip("#")][:8]
+    cold = num(c.get("cold_open_s"))
+    if cold is not None and not (s + 0.8 <= cold <= e - 0.6):
+        cold = None
+    mood = str(c.get("mood") or "").lower().strip()
+    try:
+        score = int(float(c.get("viral_score", c.get("score", 70))))
+    except Exception:
+        score = 70
+    hook = str(c.get("hook_text") or c.get("title") or "").strip()
+    title = str(c.get("title") or hook).strip()
+    if not hook:
+        return None
+    return {
+        "start": s, "end": e, "title": hook[:90], "post_title": title[:90],
+        "caption": str(c.get("caption_tiktok") or c.get("caption") or "").strip()[:500],
+        "caption_reels": str(c.get("caption_reels") or "").strip()[:500],
+        "title_shorts": str(c.get("title_shorts") or title).strip()[:100],
+        "hashtags": tags, "mood": mood if mood in MOODS else None,
+        "reason": str(c.get("reason") or "").strip()[:300],
+        "scores": c.get("scores") if isinstance(c.get("scores"), dict) else {},
+        "score": max(1, min(100, score)), "cold_open": cold, "by": by,
+    }
 
 
 def estimate(segments, model, action=None, n_frames=0, n_clips=5):

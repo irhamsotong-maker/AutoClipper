@@ -168,6 +168,25 @@ OTAK AI: CLAUDE API (BERBAYAR, OPSIONAL)
 - Kalau key salah / saldo habis / server sibuk: aplikasi otomatis mencoba lagi, lalu pindah ke
   AI lokal atau algoritma bawaan (proses tidak gagal). Pesan errornya tampil di status.
 
+OTAK AI LOKAL (OLLAMA, GRATIS) - SEKARANG SEPERTI MODE CLAUDE
+- Mode "Otomatis" / "AI lokal (Ollama)" kini juga membuat: teks hook, judul postingan, caption
+  TikTok/Reels/judul Shorts, hashtag, alasan & skor, suasana (warna otomatis), detik puncak
+  (cold open), dan memotong basa-basi di awal klip. Rumus viral sama dengan mode Claude.
+- "👁️ AI lokal melihat gambar": ±24 cuplikan layar dideskripsikan oleh model vision lokal,
+  lalu diselipkan ke transkrip. Pasang sekali di CMD:   ollama pull qwen2.5vl:7b
+  (sekitar 6 GB; menambah 1-3 menit per video; model vision otomatis dilepas dari VRAM
+  setelah dipakai).
+- Kualitas tetap di bawah Claude (model kecil, konteks 8k dipecah per bagian), tapi gratis.
+
+GURU CLAUDE: AI LOKAL BELAJAR DARI CLAUDE
+- Setiap kali Anda memakai mode Claude API, pilihan Claude disimpan di komputer ini:
+    * momen yang dipilih Claude vs yang tidak dipilih  -> AI lokal & algoritma meniru cara
+      Claude memilih (makin banyak klip, makin kuat, maks setelah ±30 klip)
+    * contoh hook, judul & caption Claude -> jadi contoh gaya tulisan untuk AI lokal
+    * dataset lengkap (efek\guru_dataset.jsonl) -> bisa dipakai fine-tune model lokal nanti
+- Jadi: pakai Claude sesekali (misal video penting), sehari-hari pakai lokal gratis.
+- Status "👨‍🏫 Guru Claude" tampil di kartu Otak AI. Hapus file efek\guru.json untuk mengulang.
+
 EFEK COLD OPEN (⏪)
 - 2 detik momen paling puncak diputar DULUAN di awal video, lalu kilatan putih, lalu klip dari
   awal. Teknik ini menahan penonton supaya tidak swipe (dipakai banyak clipper besar).

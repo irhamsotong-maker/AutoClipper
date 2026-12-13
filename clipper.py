@@ -411,11 +411,16 @@ def heuristic_highlights(segments, n_clips, min_len, max_len, energy, action=Non
         s0 = segments[0]["start"]
         return [{"start": s0, "end": min(segments[-1]["end"], s0 + max_len),
                  "title": smart_title(segments[:3]), "score": 50}]
+    import teacher
+    guru = teacher.Model()
+
     def total(i, j):
         sc = score_window(segments, i, j, energy, action, duration)
-        if pref is not None and pref.ok:  # selera Anda dari 👍/👎
-            sc += 2.5 * pref.bonus(pref_features(segments, segments[i]["start"], segments[j]["end"],
-                                                 duration, action))
+        if (pref is not None and pref.ok) or guru.ok:
+            f = pref_features(segments, segments[i]["start"], segments[j]["end"], duration, action)
+            if pref is not None and pref.ok:  # selera Anda dari 👍/👎
+                sc += 2.5 * pref.bonus(f)
+            sc += 2.0 * guru.bonus(f)  # meniru pilihan Claude sebelumnya
         return sc
 
     scored = sorted(((total(i, j), i, j) for i, j in cands), reverse=True)
@@ -509,83 +514,21 @@ def _ollama_json(model, prompt):
 
 
 def llm_highlights(segments, n_clips, min_len, max_len, model, progress=None, action=None, duration=0.0,
-                   errors=None, pref=None):
-    """AI lokal memilih momen. Video panjang dipecah per bagian supaya muat di konteks model."""
-    def mark(sg):
-        if action is None or not len(action):
-            return ""
-        a, b = int(sg["start"] / 0.5), max(int(sg["start"] / 0.5) + 1, int(sg["end"] / 0.5))
-        v = float(action[a:b].max()) if a < len(action) else 0.0
-        return " 🔥" if v > 1.2 else ""
-    lines = [f"[{i}] ({s['start']:.0f}-{s['end']:.0f}s){mark(s)} {s['text']}" for i, s in enumerate(segments)]
-    chunks, cur, size = [], [], 0
-    for ln in lines:
-        if size + len(ln) > 9000 and cur:
-            chunks.append(cur)
-            cur, size = [], 0
-        cur.append(ln)
-        size += len(ln) + 1
-    if cur:
-        chunks.append(cur)
-    per_chunk = max(1, math.ceil(n_clips / len(chunks)) + (1 if len(chunks) > 1 else 0))
-
-    found = []
-    for ci, ch in enumerate(chunks):
-        if progress:
-            progress(ci / len(chunks), f"AI ({model}) membaca bagian {ci + 1}/{len(chunks)}...")
-        prompt = (
-            "Kamu editor video pendek (TikTok/Reels/Shorts) yang ahli mencari momen viral.\n"
-            f"Dari transkrip bernomor di bawah, pilih maksimal {per_chunk} klip terbaik. Setiap klip adalah "
-            f"rentang kalimat berurutan dari nomor 'from' sampai 'to', durasi total {min_len}-{max_len} detik, "
-            "punya hook kuat di 3 detik pertama, bisa dipahami tanpa konteks, punya akhir yang tuntas, "
-            "dan tidak saling tumpang tindih. JANGAN pilih pembukaan (salam, absen, cek mic, intro) "
-            "atau penutup (subscribe, sampai jumpa).\n"
-            + ("Ini rekaman streaming game: baris bertanda 🔥 = momen gameplay sedang ramai/aksi. Utamakan "
-               "reaksi lucu, kaget, takut, atau momen menegangkan saat 🔥.\n" if action is not None else "")
-            + 
-            "Untuk setiap klip berikan: title (judul hook maks 8 kata, bikin penasaran), "
-            "caption (1-2 kalimat untuk deskripsi postingan), hashtags (5 hashtag relevan), "
-            "score (1-100 potensi viral).\n"
-            "Gunakan bahasa yang sama dengan transkrip. Jawab HANYA JSON:\n"
-            '{"clips":[{"from":0,"to":5,"title":"...","caption":"...","hashtags":["#a","#b"],"score":85}]}\n\n'
-            "TRANSKRIP:\n" + "\n".join(ch))
-        try:
-            data = _ollama_json(model, prompt)
-        except Exception as e:
-            print("Ollama gagal di bagian", ci + 1, e)
-            if errors is not None:
-                errors.append(str(e)[:200])
-            continue
-        for c in data.get("clips", []) if isinstance(data, dict) else []:
-            try:
-                a, b = int(c["from"]), int(c["to"])
-            except Exception:
-                continue
-            a, b = max(0, min(a, b)), min(len(segments) - 1, max(a, b))
-            s, e = segments[a]["start"], segments[b]["end"]
-            while e - s < min_len and b < len(segments) - 1:
-                b += 1
-                e = segments[b]["end"]
-            while e - s > max_len and b > a:
-                b -= 1
-                e = segments[b]["end"]
-            if e - s < min_len * 0.6:
-                continue
-            tags = c.get("hashtags") or []
-            if isinstance(tags, str):
-                tags = tags.split()
-            tags = ["#" + str(t).lstrip("#").replace(" ", "") for t in tags if str(t).strip()][:8]
-            try:
-                score = int(float(c.get("score", 70)))
-            except Exception:
-                score = 70
-            found.append({"start": s, "end": e,
-                          "title": str(c.get("title") or smart_title(segments[a:b + 1]))[:90],
-                          "caption": str(c.get("caption") or "")[:400], "hashtags": tags,
-                          "score": max(1, min(100, score))})
-    if pref is not None and pref.ok:
-        for c in found:
-            c["_rank"] = c["score"] + 25 * pref.bonus(pref_features(segments, c["start"], c["end"], duration, action))
+                   errors=None, pref=None, visual=None, taste="", game_note=""):
+    """AI lokal (Ollama) memilih momen + hook, caption per platform, alasan, suasana, puncak."""
+    import local_ai
+    import teacher
+    found = local_ai.highlights(segments, n_clips, min_len, max_len, model, progress, action, duration, errors,
+                                taste=taste, visual=visual, game_note=game_note,
+                                examples=teacher.examples_text())
+    guru = teacher.Model()
+    for c in found:
+        f = pref_features(segments, c["start"], c["end"], duration, action)
+        c["_rank"] = c["score"]
+        if pref is not None and pref.ok:
+            c["_rank"] += 25 * pref.bonus(f)
+        if guru.ok:
+            c["_rank"] += 20 * guru.bonus(f)
     found.sort(key=lambda c: c.get("_rank", c["score"]), reverse=True)
     clips = []
     for c in found:
@@ -1404,6 +1347,23 @@ def claude_highlights(video, segments, n, mn, mx, opts, action, duration, pref, 
                + (f" + melihat {n_frames} gambar" if n_frames else "")
                + f" · {info['in_tok']:,} token masuk / {info['out_tok']:,} keluar · biaya ≈ **${info['cost']:.3f}**"
                f" (≈ Rp{info['cost'] * 16500:,.0f})".replace(",", "."))
+    try:  # simpan sebagai pelajaran untuk AI lokal ("Guru Claude")
+        import teacher
+        chosen = [pref_features(segments, c["start"], c["end"], duration, action) for c in clips]
+        rejected = []
+        for c in heuristic_highlights(segments, n * 3, mn, mx, audio_energy(video), action, duration):
+            ov = max((min(c["end"], k["end"]) - max(c["start"], k["start"])) / max(1e-6, c["end"] - c["start"])
+                     for k in clips)
+            if ov < 0.3:
+                rejected.append(pref_features(segments, c["start"], c["end"], duration, action))
+        ex = [{"text": text_between(segments, c["start"], c["end"]), "hook_text": c["title"],
+               "title": c.get("post_title"), "caption_tiktok": c.get("caption"),
+               "caption_reels": c.get("caption_reels"), "title_shorts": c.get("title_shorts"),
+               "hashtags": c.get("hashtags"), "mood": c.get("mood"), "reason": c.get("reason"),
+               "score": c.get("score")} for c in clips]
+        teacher.learn(chosen, rejected, ex, content, info.get("dataset"))
+    except Exception as ex_:
+        print("Guru Claude gagal menyimpan:", ex_)
     try:
         st2 = effects.load_settings()
         st2["claude_spent"] = round(float(st2.get("claude_spent", 0)) + info["cost"], 4)
@@ -1521,14 +1481,44 @@ def process_one(url, upload, opts, prog, job_root):
             import gc
             gc.collect()
             errs = []
+            import local_ai
+            import teacher
+            visual = None
+            vis_note = ""
+            if opts.get("local_vision"):
+                vm = local_ai.vision_model(llm)
+                if not vm:
+                    log.append(f"⚠️ 'AI lokal melihat gambar' butuh model vision. Jalankan di CMD: "
+                               f"`ollama pull {local_ai.VISION_SUGGEST}` — dilewati dulu.")
+                else:
+                    try:
+                        fr = __import__("claude_ai").grab_frames(
+                            FFMPEG, video, __import__("claude_ai").frame_times(duration, action, 16, 8))
+                        visual = local_ai.describe_frames(vm, fr, lambda f, m: p(0.4 * f, m))
+                        if vm != llm:
+                            local_ai.unload(vm)  # kosongkan VRAM untuk model teks
+                        vis_note = f" + melihat {len(visual)} gambar ({vm})"
+                    except Exception as ex:
+                        log.append(f"⚠️ AI lokal gagal melihat gambar: {str(ex)[:120]}")
+            taste = ""
             try:
-                clips = llm_highlights(segments, n, mn, mx, llm, p, action=action, duration=duration, errors=errs,
-                                       pref=pref)
+                if pref.ok:
+                    taste = re.sub(r"[*_`#]", "", prefs.summary()).replace("\n", " ")[:400]
+            except Exception:
+                pass
+            gnote = (f"Ini rekaman streaming game {opts.get('game') or ''}. Mulai klip ~2-4 detik sebelum aksi."
+                     if is_stream else "")
+            try:
+                clips = llm_highlights(segments, n, mn, mx, llm, (lambda f, m: p(0.4 + 0.6 * f, m)) if visual else p,
+                                       action=action, duration=duration, errors=errs, pref=pref, visual=visual,
+                                       taste=taste, game_note=gnote)
             except Exception as e:
                 errs.append(str(e)[:200])
             if clips:
                 used_llm = True
-                log.append(f"🤖 Highlight dipilih oleh AI lokal: {llm}")
+                g_sum = teacher.summary()
+                log.append(f"🤖 Highlight, hook & caption per platform dibuat AI lokal: **{llm}**{vis_note} (gratis)"
+                           + (f"<br>{g_sum}" if g_sum else ""))
             else:
                 log.append(f"⚠️ Ollama ({llm}) tidak memberi hasil"
                            + (f": {errs[0]}" if errs else "") + " — pakai algoritma bawaan.")
@@ -1638,7 +1628,8 @@ def process_one(url, upload, opts, prog, job_root):
                         act = float(action[a_:b_].mean()) if a_ < len(action) else 0.0
                     mood, why = effects.detect_mood(txt, br, sat, content, act)
                     if c.get("mood") in CLAUDE_MOOD:
-                        mood, why = CLAUDE_MOOD[c["mood"]], "dibaca Claude"
+                        mood, why = CLAUDE_MOOD[c["mood"]], ("dibaca Claude" if c.get("by") == "claude"
+                                                             else "dibaca AI lokal")
                     clip_lut = effects.preset_lut(mood)
                     mood_notes.append(f"{k}. {effects.MOODS[mood].split(' (')[0]} ({why})")
                 except Exception as ex:
@@ -1751,7 +1742,7 @@ def process_one(url, upload, opts, prog, job_root):
         else:
             part_note_end = ""
         tags_s = ' '.join(c['hashtags'])
-        if c.get("by") == "claude":
+        if c.get("by") in ("claude", "lokal"):
             head = c.get("post_title") or c["title"]
             cap_text = (f"{head}\n\n"
                         f"── TikTok ──\n{part_note}{c['caption']}{part_note_end}\n{tags_s}\n\n"
@@ -1759,7 +1750,7 @@ def process_one(url, upload, opts, prog, job_root):
                         f"{tags_s}\n\n"
                         f"── YouTube Shorts (judul) ──\n{(part_note + c.get('title_shorts', head))[:100]} "
                         f"{' '.join(c['hashtags'][:3])}\n\n"
-                        f"── Kenapa momen ini dipilih (Claude, skor {c['score']}) ──\n{c.get('reason', '')}\n")
+                        f"── Kenapa momen ini dipilih ({'Claude' if c['by'] == 'claude' else 'AI lokal'}, skor {c['score']}) ──\n{c.get('reason', '')}\n")
         else:
             cap_text = f"{c['title']}\n\n{part_note}{c['caption']}{part_note_end}\n\n{tags_s}\n"
         (job / f"{name}.txt").write_text(cap_text, encoding="utf-8")
