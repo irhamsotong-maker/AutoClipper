@@ -166,6 +166,14 @@ def hero_html(C, ver):
     hw = C.HW
     model, dev, _ = C.pick_whisper_setup(hw)
     llm = C.ollama_model()
+    try:
+        import effects as _e
+        import claude_ai as _ca
+        _st = _e.load_settings()
+        if _st.get("ai_mode") == AI_MODES[2] and _ca.get_key(_st.get("claude_key")):
+            llm = "Claude " + (_st.get("claude_model") or CLAUDE_MODELS[0]).split(" (")[0]
+    except Exception:
+        pass
     gpu_v = html.escape(hw["gpu_name"] or "NVIDIA") if hw["gpu"] else "Tidak ada GPU NVIDIA"
     gpu_s = f"{hw['vram_gb']:.0f} GB VRAM · NVENC aktif" if hw["gpu"] else "Mode CPU"
     cards = [
@@ -173,7 +181,8 @@ def hero_html(C, ver):
         ("🎮", "GPU", gpu_v, gpu_s, hw["gpu"]),
         ("🎙️", "Transkripsi", f"Whisper {model}", "di GPU (CUDA)" if dev == "cuda" else "di CPU", True),
         ("🤖", "AI highlight", html.escape(llm) if llm else "Algoritma bawaan",
-         "Ollama aktif" if llm else "Ollama tidak berjalan", bool(llm)),
+         ("Claude API (berbayar)" if llm.startswith("Claude") else "Ollama aktif") if llm
+         else "Ollama tidak berjalan", bool(llm)),
     ]
     stats = "".join(
         f'<div class="ac-stat"><div class="ic">{ic}</div><div style="min-width:0">'
@@ -242,6 +251,8 @@ CARDS_CSS = r"""
 .ac-rate.on.up { background: rgba(34,197,94,.22); border-color: rgba(34,197,94,.8); }
 .ac-rate.on.down { background: rgba(239,68,68,.20); border-color: rgba(239,68,68,.8); }
 .ac-hidden { display:none !important; }
+.ac-why { color: var(--ac-mute); font-size: 11.5px; line-height: 1.45; padding: 7px 9px; border-radius: 9px;
+  background: rgba(236,72,153,.07); border: 1px solid rgba(236,72,153,.22); }
 .ac-pref { padding: 10px 14px; border-radius: 12px; background: rgba(139,92,246,.08);
   border: 1px solid rgba(139,92,246,.25); }
 .ac-pref p { margin: 2px 0 !important; }
@@ -256,6 +267,21 @@ def file_url(path):
     return prefix + quote(str(path).replace("\\", "/"), safe="/:")
 
 
+_META_CACHE = {}
+
+
+def _meta(path):
+    from pathlib import Path
+    mf = Path(path).with_name("klip_meta.json")
+    try:
+        key = (str(mf), mf.stat().st_mtime)
+        if key not in _META_CACHE:
+            _META_CACHE[key] = json.loads(mf.read_text(encoding="utf-8"))
+        return _META_CACHE[key].get(Path(path).name, {})
+    except Exception:
+        return {}
+
+
 def cards_html(gal, rows):
     from pathlib import Path
     cards = []
@@ -268,6 +294,7 @@ def cards_html(gal, rows):
         except Exception:
             caption = str(title)
         url = file_url(path)
+        reason = _meta(path).get("reason", "")
         cov = Path(path).with_name(Path(path).stem + "_cover.jpg")
         cov_url = file_url(cov) if cov.exists() else ""
         sc_cls = "ac-score" + ("" if isinstance(score, int) and score >= 85 else " mid")
@@ -288,6 +315,7 @@ def cards_html(gal, rows):
     <div class="ac-ttl">{html.escape(str(title))}</div>
     <div class="ac-meta"><span>⏱ {html.escape(str(dur))}</span><span>▶ mulai {html.escape(str(start))}</span></div>
     <div class="ac-tags">{html.escape(str(tags))}</div>
+    {f'<div class="ac-why">🧠 {html.escape(reason)}</div>' if reason else ''}
     <div class="ac-acts">
       <a class="ac-btn pri" href="{url}" download="{html.escape(Path(path).name)}">⬇ Download</a>
       <a class="ac-btn" href="{file_url(Path(path).with_name(Path(path).stem + '_safezone.jpg'))}" target="_blank"
@@ -306,7 +334,24 @@ def cards_html(gal, rows):
 
 
 FX_NAMES = ["💬 Subtitle animasi", "😱 Emoji otomatis", "🔍 Zoom otomatis", "🔊 Sound effect",
-            "▬ Progress bar", "🎨 Warna lebih hidup", "🗣️ Zoom wajah saat teriak", "🖼️ Cover otomatis"]
+            "▬ Progress bar", "🎨 Warna lebih hidup", "🗣️ Zoom wajah saat teriak", "🖼️ Cover otomatis",
+            "⏪ Cold open (teaser di awal)"]
+AI_MODES = ["Otomatis", "AI lokal (Ollama)", "Claude API (berbayar)", "Algoritma bawaan"]
+CLAUDE_MODELS = ["Sonnet 5.5 (disarankan)", "Haiku 5.5 (paling hemat)", "Opus 5.5 (kualitas tertinggi)"]
+
+
+def claude_status(st=None):
+    import effects
+    import claude_ai
+    st = st if st is not None else effects.load_settings()
+    key = claude_ai.get_key(st.get("claude_key"))
+    src = "variabel ANTHROPIC_API_KEY" if key and not st.get("claude_key") else "tersimpan di komputer ini"
+    spent = float(st.get("claude_spent", 0) or 0)
+    if not key:
+        return ("🔑 Belum ada API key. Buat di **platform.claude.com → API keys**, isi saldo kredit, "
+                "lalu tempel di sini. Key hanya disimpan di komputer ini (tidak pernah ikut ke GitHub).")
+    return (f"🔑 Key `{claude_ai.mask(key)}` ({src}) · total biaya tercatat: **${spent:.2f}**"
+            f" (≈ Rp{spent * 16500:,.0f})".replace(",", "."))
 SERIES = ["1 klip per momen", "Seri 2 part", "Seri 3 part"]
 
 
@@ -347,7 +392,7 @@ def build(C):
 
     def run(urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook, silence,
             ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta, lut_mode, lut_name, lut_strength,
-            facecam_size, series, progress=gr.Progress()):
+            facecam_size, series, claude_model, claude_vision, progress=gr.Progress()):
         fxs = set(fx_list or [])
         tps = set(tpl_list or [])
         opts = dict(content=content, game=game, game_voice=gvoice, n_clips=n, min_len=mn, max_len=mx,
@@ -356,7 +401,8 @@ def build(C):
                     ai_mode=ai, whisper=wm, manual=manual or "",
                     fx_anim=FX_NAMES[0] in fxs, fx_emoji=FX_NAMES[1] in fxs, fx_zoom=FX_NAMES[2] in fxs,
                     fx_sfx=FX_NAMES[3] in fxs, fx_bar=FX_NAMES[4] in fxs, fx_color=FX_NAMES[5] in fxs,
-                    fx_facezoom=FX_NAMES[6] in fxs, fx_cover=FX_NAMES[7] in fxs,
+                    fx_facezoom=FX_NAMES[6] in fxs, fx_cover=FX_NAMES[7] in fxs, fx_coldopen=FX_NAMES[8] in fxs,
+                    claude_model=claude_model, claude_vision=bool(claude_vision),
                     series_parts=SERIES.index(series) + 1 if series in SERIES else 1,
                     watermark=(watermark or "").strip(), logo=logo or None,
                     tpl_intro=TPL_NAMES[0] in tps, tpl_outro=TPL_NAMES[1] in tps,
@@ -413,6 +459,28 @@ def build(C):
                                            allow_custom_value=True, scale=2)
                         gvoice = gr.Checkbox(value=True, label="Deteksi announcer & teriakan", scale=2,
                                              info="Savage, Maniac, Winner Winner...")
+                import effects as _fx
+                _st = _fx.load_settings()
+                with gr.Group(elem_classes="ac-card"):
+                    gr.HTML(elem_classes="ac-plain", value=step("🧠", "Otak AI", "siapa yang memilih momen viral"))
+                    _ai0 = _st.get("ai_mode") if _st.get("ai_mode") in AI_MODES else AI_MODES[0]
+                    ai = gr.Radio(AI_MODES, value=_ai0, show_label=False, container=False, elem_classes="ac-tiles four",
+                                  info=None)
+                    gr.Markdown("<small>Otomatis/Ollama/Algoritma = gratis & offline. "
+                                "**Claude API** = paling pintar memilih hook, judul & caption per platform "
+                                "(±$0.08 untuk stream 1 jam → 8 klip dengan Sonnet).</small>")
+                    with gr.Group(visible=_ai0 == AI_MODES[2]) as claude_box:
+                        with gr.Row():
+                            _m0 = _st.get("claude_model") if _st.get("claude_model") in CLAUDE_MODELS else CLAUDE_MODELS[0]
+                            claude_model = gr.Dropdown(CLAUDE_MODELS, value=_m0, label="Model Claude", scale=3)
+                            claude_vision = gr.Checkbox(value=bool(_st.get("claude_vision", False)),
+                                                        label="👁️ Claude melihat gambar", scale=2,
+                                                        info="+±30 cuplikan layar (≈ +$0.02 di Sonnet)")
+                        with gr.Row():
+                            claude_key = gr.Textbox(label="API key Anthropic", type="password", max_lines=1,
+                                                    placeholder="sk-ant-... (kosongkan kalau tidak diganti)", scale=4)
+                            claude_save = gr.Button("💾 Simpan & tes", scale=1, elem_classes="ac-ghost")
+                        claude_msg = gr.Markdown(claude_status(_st))
                 with gr.Group(elem_classes="ac-card"):
                     gr.HTML(elem_classes="ac-plain", value=step(3, "Klip", "jumlah & durasi"))
                     n = gr.Slider(1, 20, value=5, step=1, label="Jumlah klip per video")
@@ -446,16 +514,12 @@ def build(C):
                                                value="Otomatis", label="Bahasa video")
                             wm = gr.Dropdown(["Otomatis", "tiny", "base", "small", "medium", "large-v3-turbo",
                                               "large-v3"], value="Otomatis", label="Model Whisper")
-                        ai = gr.Radio(["Otomatis", "AI lokal (Ollama)", "Algoritma bawaan"], value="Otomatis",
-                                      label="Pemilih momen")
                         manual = gr.Textbox(label="Rentang manual (opsional, 1 video)", lines=2,
                                             placeholder="1:20-2:05 Judul klip\n10:00-10:45")
                 with gr.Group(elem_classes="ac-card"):
                     gr.HTML(elem_classes="ac-plain", value=step(5, "Efek PRO", "bikin klip lebih hidup"))
                     fx_list = gr.CheckboxGroup(FX_NAMES, value=list(FX_NAMES), show_label=False, container=False,
                                                elem_classes="ac-tiles four")
-                    import effects as _fx
-                    _st = _fx.load_settings()
                     _luts = [NO_LUT] + _fx.lut_list()
                     _lut0 = _st.get("lut") if _st.get("lut") in _luts else NO_LUT
                     _mode0 = _st.get("lut_mode", LUT_MODES[0]) if _st.get("lut_mode") in LUT_MODES else LUT_MODES[0]
@@ -549,8 +613,33 @@ def build(C):
                      " if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); }")
         btn.click(run_wrap, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos,
                              hook, silence, ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta,
-                             lut_mode, lut_name, lut_strength, facecam_size, series],
+                             lut_mode, lut_name, lut_strength, facecam_size, series, claude_model, claude_vision],
                   [empty, gallery, files, status, pref_md])
+
+        def on_ai(mode, model, vision):
+            import effects
+            effects.save_settings(ai_mode=mode, claude_model=model, claude_vision=bool(vision))
+            return gr.update(visible=mode == AI_MODES[2])
+
+        def on_claude_save(key, model, vision):
+            import effects
+            import claude_ai
+            key = (key or "").strip()
+            if key and not key.startswith("sk-"):
+                return gr.update(), "⚠️ Itu sepertinya bukan API key Anthropic (biasanya diawali `sk-ant-`)."
+            effects.save_settings(claude_model=model, claude_vision=bool(vision))
+            st = effects.load_settings()
+            ok, msg = claude_ai.test_key(key or claude_ai.get_key(st.get("claude_key")), st.get("claude_workspace"))
+            if key and (ok or "401" not in msg):
+                effects.save_settings(claude_key=key)
+            elif key:
+                msg += " Key ini tidak disimpan."
+            return gr.update(value=""), ("" if ok else "⚠️ ") + msg + "\n\n" + claude_status()
+
+        ai.change(on_ai, [ai, claude_model, claude_vision], claude_box)
+        claude_model.change(on_ai, [ai, claude_model, claude_vision], claude_box)
+        claude_vision.change(on_ai, [ai, claude_model, claude_vision], claude_box)
+        claude_save.click(on_claude_save, [claude_key, claude_model, claude_vision], [claude_key, claude_msg])
 
         def on_rate(payload):
             import prefs

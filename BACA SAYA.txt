@@ -139,6 +139,41 @@ PEMILIHAN MOMEN TERBAIK
   energi suara; bagian yang hening/membosankan dilewati.
 - Klip selalu dipotong di batas kalimat, jadi tidak terpotong di tengah kata.
 
+OTAK AI: CLAUDE API (BERBAYAR, OPSIONAL)
+- Kartu "🧠 Otak AI" -> pilih "Claude API (berbayar)". Pilihan lain tetap gratis & offline.
+- Cara dapat API key:
+    1. Buka platform.claude.com, login, lalu Settings -> Billing: isi saldo kredit
+       (langganan Claude Pro/Max biasa TIDAK otomatis termasuk saldo API).
+    2. Settings -> API keys -> Create key, salin (diawali sk-ant-...).
+    3. Tempel di kolom "API key Anthropic" -> klik "💾 Simpan & tes".
+- API key HANYA disimpan di komputer ini (folder efek\settings.json) dan TIDAK PERNAH ikut ke
+  GitHub. Jangan pernah tempel API key di config.txt, chat, atau screenshot.
+  Bisa juga lewat variabel Windows ANTHROPIC_API_KEY.
+- Yang dikirim ke Claude hanya TEKS transkrip (+ cuplikan gambar kecil kalau
+  "👁️ Claude melihat gambar" dicentang). File video tidak pernah dikirim.
+- Model:
+    * Sonnet 5.5 (disarankan) : stream 1 jam -> 8 klip ± $0.08 (± Rp1.300)
+    * Haiku 5.5 (paling hemat): ± $0.004
+    * Opus 5.5 (terbaik)      : ± $0.15
+    * "Claude melihat gambar" : tambah ± $0.02 (Sonnet)
+  Biaya asli tiap proses ditampilkan di status & dijumlahkan di kartu Otak AI.
+- Yang dikerjakan Claude untuk tiap klip:
+    * memilih momen dengan rumus video viral: hook 1-3 detik, emosi, payoff, bisa dipahami
+      tanpa konteks, membuang basa-basi di awal (dipotong sampai ke kata yang tepat)
+    * teks hook di layar + judul postingan
+    * caption terpisah untuk TikTok, Instagram Reels, dan judul YouTube Shorts (di file .txt)
+    * hashtag, skor viral, alasan memilih (tampil di kartu klip 🧠)
+    * suasana klip -> dipakai mode warna "Otomatis sesuai suasana"
+    * detik paling puncak -> dipakai efek Cold open
+- Kalau key salah / saldo habis / server sibuk: aplikasi otomatis mencoba lagi, lalu pindah ke
+  AI lokal atau algoritma bawaan (proses tidak gagal). Pesan errornya tampil di status.
+
+EFEK COLD OPEN (⏪)
+- 2 detik momen paling puncak diputar DULUAN di awal video, lalu kilatan putih, lalu klip dari
+  awal. Teknik ini menahan penonton supaya tidak swipe (dipakai banyak clipper besar).
+- Puncak dipilih Claude (kalau pakai Claude API), atau dari zoom/teriakan paling keras.
+- Matikan centang "⏪ Cold open" di Efek PRO kalau tidak suka.
+
 FORMAT
 - Ikuti wajah (9:16): crop vertikal mengikuti posisi wajah pembicara.
 - Tengah (9:16): crop vertikal di tengah.

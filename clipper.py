@@ -1318,6 +1318,101 @@ def attach_templates(out, c, opts, use_intro, use_outro, has_audio, whoosh=None,
     return added
 
 
+def cold_open(out, peak, has_audio, use_nvenc, dur=2.2):
+    """Teaser: potongan ~2 detik momen puncak diputar DI AWAL, lalu kilatan putih, lalu klip dari awal."""
+    total = probe_video(out)[0]
+    if total < 8:
+        return 0.0
+    a = max(0.0, min(peak - dur * 0.45, total - dur - 0.1))
+    b = a + dur
+    fl = 0.14
+    g = (f"[0:v]trim={a:.3f}:{b:.3f},setpts=PTS-STARTPTS,"
+         f"fade=t=out:st={dur - fl:.3f}:d={fl}:color=white[tv];"
+         f"[0:v]trim=0,setpts=PTS-STARTPTS,fade=t=in:st=0:d=0.18:color=white[mv];")
+    if has_audio:
+        g += (f"[0:a]atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.05,"
+              f"afade=t=out:st={dur - 0.1:.3f}:d=0.1[ta];[0:a]asetpts=PTS-STARTPTS[ma];"
+              "[tv][ta][mv][ma]concat=n=2:v=1:a=1[v][a]")
+        maps = ["-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "160k"]
+    else:
+        g += "[tv][mv]concat=n=2:v=1:a=0[v]"
+        maps = ["-map", "[v]"]
+    tmp = Path(out).with_name(Path(out).stem + "_co.mp4")
+    base = ["-i", str(out), "-filter_complex", g] + maps + ["-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    enc = (["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20", "-b:v", "0"] if use_nvenc
+           else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"])
+    try:
+        run_ffmpeg(base + enc + [str(tmp)])
+    except RuntimeError:
+        if not use_nvenc:
+            raise
+        run_ffmpeg(base + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", str(tmp)])
+    os.replace(tmp, out)
+    return dur
+
+
+CLAUDE_MODE = "Claude API (berbayar)"
+CLAUDE_MOOD = {"horor": "horor", "lucu": "lucu", "aksi": "aksi", "emosional": "malam",
+               "informatif": "natural", "natural": "natural"}
+
+
+def claude_highlights(video, segments, n, mn, mx, opts, action, duration, pref, prog, log, content):
+    """Pilih klip dengan Claude API. Kembalikan list klip (kosong kalau gagal -> fallback)."""
+    import claude_ai
+    import effects
+    import prefs
+    st = effects.load_settings()
+    key = claude_ai.get_key(st.get("claude_key"))
+    if not key:
+        log.append("⚠️ Claude API dipilih tapi API key belum diisi (panel 🧠 Otak AI) — pakai AI lokal/algoritma.")
+        return []
+    model = claude_ai.MODELS.get(opts.get("claude_model") or "", "claude-sonnet-5-5")
+    frames = None
+    n_frames = 0
+    if opts.get("claude_vision"):
+        try:
+            prog(0.05, "Mengambil cuplikan gambar untuk Claude...")
+            frames = claude_ai.grab_frames(FFMPEG, video, claude_ai.frame_times(duration, action))
+            n_frames = len(frames)
+        except Exception as ex:
+            print("Cuplikan gambar gagal:", ex)
+    it, ot, est = claude_ai.estimate(segments, model, action, n_frames, n)
+    print(f"[claude] perkiraan {it} token masuk, ~{ot} keluar ≈ ${est:.3f}")
+    taste = ""
+    try:
+        if pref.ok:
+            taste = re.sub(r"[*_`#]", "", prefs.summary()).replace("\n", " ")[:600]
+    except Exception:
+        pass
+    note = ""
+    if content.startswith("Game") or content.startswith("Streaming"):
+        note = (f"Ini rekaman {'streaming ' if content.startswith('Streaming') else ''}game {opts.get('game') or ''}. "
+                "Utamakan momen aksi 🔥 yang disertai reaksi/teriakan streamer, mulai klip ~2-4 detik sebelum aksi.")
+    try:
+        clips, info = claude_ai.select_clips(
+            segments, n, mn, mx, key, model, st.get("claude_workspace"), content, opts.get("game") or "",
+            action, duration, taste, frames,
+            progress=lambda f, m: prog(0.1 + 0.85 * f, m), fits=fits, extra_note=note)
+    except claude_ai.ClaudeError as ex:
+        log.append(f"⚠️ {ex} — pakai AI lokal/algoritma.")
+        return []
+    except Exception as ex:
+        log.append(f"⚠️ Claude API gagal: {str(ex)[:200]} — pakai AI lokal/algoritma.")
+        return []
+    name = next((k.split(" (")[0] for k, v in claude_ai.MODELS.items() if v == model), model)
+    log.append(f"🧠 Highlight dipilih oleh **Claude {name}**"
+               + (f" + melihat {n_frames} gambar" if n_frames else "")
+               + f" · {info['in_tok']:,} token masuk / {info['out_tok']:,} keluar · biaya ≈ **${info['cost']:.3f}**"
+               f" (≈ Rp{info['cost'] * 16500:,.0f})".replace(",", "."))
+    try:
+        st2 = effects.load_settings()
+        st2["claude_spent"] = round(float(st2.get("claude_spent", 0)) + info["cost"], 4)
+        effects.save_settings(**st2)
+    except Exception:
+        pass
+    return clips
+
+
 def process_one(url, upload, opts, prog, job_root):
     import game_mode
     import scene as scene_mod
@@ -1391,6 +1486,20 @@ def process_one(url, upload, opts, prog, job_root):
             clips.append({"start": s, "end": e, "title": t or (smart_title(sg) if sg else "MOMEN EPIC"),
                           "score": "-"})
         log.append(f"Memakai {len(clips)} rentang manual.")
+    elif opts.get("ai_mode") == CLAUDE_MODE and len(segments) >= 3 and (
+            clips := claude_highlights(video, segments, n, mn, mx, opts, action, duration, pref, p, log, content)):
+        if len(clips) < n:  # tambahan dari algoritma kalau Claude memberi lebih sedikit
+            extra = (game_mode.game_highlights(rms, flux, motion, segments, n, mn, mx, duration, opts["game"])
+                     if is_game else
+                     heuristic_highlights(segments, n, mn, mx, audio_energy(video), action, duration, pref))
+            got = len(clips)
+            for c in extra:
+                if len(clips) >= n:
+                    break
+                if fits(c["start"], c["end"], clips):
+                    clips.append(c)
+            if len(clips) > got:
+                log.append(f"➕ Claude menemukan {got} momen kuat; {len(clips) - got} klip tambahan dari algoritma.")
     elif is_game:
         clips = game_mode.game_highlights(rms, flux, motion, segments, n * 2 if pref.ok else n, mn, mx,
                                           duration, opts["game"])
@@ -1458,7 +1567,8 @@ def process_one(url, upload, opts, prog, job_root):
         log.append(f"🎨 Warna: LUT custom {Path(opts['lut']).name} ({pct}%)")
     mood_notes = []
     loud_db = None
-    if has_audio and (opts.get("fx_zoom") or opts.get("fx_facezoom") or opts.get("fx_cover")):
+    if has_audio and (opts.get("fx_zoom") or opts.get("fx_facezoom") or opts.get("fx_cover")
+                      or opts.get("fx_coldopen")):
         try:
             loud_db = game_mode.loudness_track(FFMPEG, video, cdir, NO_WINDOW)
         except Exception as ex:
@@ -1527,6 +1637,8 @@ def process_one(url, upload, opts, prog, job_root):
                         a_, b_ = int(c["start"] / 0.5), max(int(c["start"] / 0.5) + 1, int(c["end"] / 0.5))
                         act = float(action[a_:b_].mean()) if a_ < len(action) else 0.0
                     mood, why = effects.detect_mood(txt, br, sat, content, act)
+                    if c.get("mood") in CLAUDE_MOOD:
+                        mood, why = CLAUDE_MOOD[c["mood"]], "dibaca Claude"
                     clip_lut = effects.preset_lut(mood)
                     mood_notes.append(f"{k}. {effects.MOODS[mood].split(' (')[0]} ({why})")
                 except Exception as ex:
@@ -1572,9 +1684,37 @@ def process_one(url, upload, opts, prog, job_root):
             except Exception as ex:
                 print("Template animasi gagal:", ex)
                 log.append(f"⚠️ Template klip {k} gagal: {str(ex)[:160]}")
+        co_added = 0.0
+        if opts.get("fx_coldopen"):
+            try:
+                base_len = final_len - tpl_added
+                pk = c.get("cold_open")
+                if pk is not None and not (c["start"] + 1 <= pk <= c["end"] - 0.5):
+                    pk = None
+                if pk is not None:
+                    pk = (mapper(pk - c["start"]) if mapper else pk - c["start"])
+                elif fx and (fx.get("zoom_times") or fx.get("zoom")):
+                    pk = (fx.get("zoom_times") or fx.get("zoom"))[0]
+                elif loud_db is not None and len(loud_db):
+                    a_, b_ = int(c["start"] / 0.1), int(c["end"] / 0.1)
+                    seg_db = loud_db[a_:b_]
+                    if len(seg_db):
+                        t_abs = c["start"] + float(seg_db.argmax()) * 0.1
+                        pk = mapper(t_abs - c["start"]) if mapper else t_abs - c["start"]
+                if pk is None:
+                    pk = base_len * 0.6
+                pk = min(max(pk, 3.0), base_len - 1.0)
+                pk += 1.8 if (tpl_intro and tpl_added >= 1.8) else 0.0
+                co_added = cold_open(out, pk, has_audio, HW["nvenc"])
+                final_len += co_added
+                tpl_added += co_added
+            except Exception as ex:
+                print("Cold open gagal:", ex)
+                log.append(f"⚠️ Cold open klip {k} gagal: {str(ex)[:120]}")
         try:
             safezone_preview(out, out.with_name(out.stem + "_safezone.jpg"),
-                             at=(1.8 if tpl_added >= 1.8 and tpl_intro else 0) + (final_len - tpl_added) * 0.4)
+                             at=co_added + (1.8 if tpl_intro and tpl_added - co_added >= 1.8 else 0)
+                             + (final_len - tpl_added) * 0.4)
         except Exception as ex:
             print("Pratinjau safe zone gagal:", ex)
         if opts.get("fx_cover"):
@@ -1591,7 +1731,8 @@ def process_one(url, upload, opts, prog, job_root):
                     peak = fx["emoji"][0][0] + 0.4
                 if peak is None:
                     peak = base_len * 0.35
-                peak += 1.8 if (tpl_intro and tpl_added >= 1.8) else 0.0
+                peak += 1.8 if (tpl_intro and tpl_added - co_added >= 1.8) else 0.0
+                peak += co_added
                 ttl = c.get("base_title") or c["title"]
                 cover.make_cover(FFMPEG, out, out.with_name(out.stem + "_cover.jpg"), ttl,
                                  hf_templates.pick_highlight(ttl), peak,
@@ -1609,11 +1750,23 @@ def process_one(url, upload, opts, prog, job_root):
             part_note_end = f"\n\n👉 Lanjut Part {c['part'] + 1} di video berikutnya"
         else:
             part_note_end = ""
-        cap_text = f"{c['title']}\n\n{part_note}{c['caption']}{part_note_end}\n\n{' '.join(c['hashtags'])}\n"
+        tags_s = ' '.join(c['hashtags'])
+        if c.get("by") == "claude":
+            head = c.get("post_title") or c["title"]
+            cap_text = (f"{head}\n\n"
+                        f"── TikTok ──\n{part_note}{c['caption']}{part_note_end}\n{tags_s}\n\n"
+                        f"── Instagram Reels ──\n{part_note}{c.get('caption_reels') or c['caption']}{part_note_end}\n"
+                        f"{tags_s}\n\n"
+                        f"── YouTube Shorts (judul) ──\n{(part_note + c.get('title_shorts', head))[:100]} "
+                        f"{' '.join(c['hashtags'][:3])}\n\n"
+                        f"── Kenapa momen ini dipilih (Claude, skor {c['score']}) ──\n{c.get('reason', '')}\n")
+        else:
+            cap_text = f"{c['title']}\n\n{part_note}{c['caption']}{part_note_end}\n\n{tags_s}\n"
         (job / f"{name}.txt").write_text(cap_text, encoding="utf-8")
         captions.append(f"=== {k}. {c['title']} ===\n{cap_text}")
         clip_meta[out.name] = {"title": c["title"], "start": c["start"], "end": c["end"],
-                               "f": pref_features(segments, c["start"], c["end"], duration, action)}
+                               "f": pref_features(segments, c["start"], c["end"], duration, action),
+                               "reason": c.get("reason", ""), "by": c.get("by", "")}
         outputs.append(str(out))
         gallery.append((str(out), f"{k}. {c['title']}"))
         saved = (c["end"] - c["start"]) - final_len
