@@ -442,10 +442,19 @@ def build(C):
         if opts["lut_mode"] == "custom" and not opts["lut"]:
             raise gr.Error("Mode warna Custom dipilih, tapi belum ada file LUT. Upload file .cube dulu "
                            "atau pilih mode Standar / Otomatis.")
+        import antrean  # dicatat dulu: kalau aplikasi ditutup di tengah jalan, dilanjutkan saat dibuka lagi
         try:
-            gal, rows, files, log = C.process(urls, upload, opts, progress)
+            jid, _, kept = antrean.add(urls, upload, opts)
+        except Exception:
+            jid, kept = None, []
+        try:
+            gal, rows, files, log = C.process(urls, kept or upload, opts, progress)
         except Exception as e:
+            if jid:
+                antrean.finish(jid, ok=False, error=str(e))
             raise gr.Error(str(e)[:600])
+        if jid:
+            antrean.finish(jid, ok=True)
         zips = [f for f in files if str(f).lower().endswith(".zip")]
         import prefs
         return (gr.update(visible=False), gr.update(value=cards_html(gal, rows), visible=True),
@@ -590,6 +599,11 @@ def build(C):
                 with gr.Group(elem_classes="ac-card"):
                     gr.HTML(elem_classes="ac-plain", value=step("★", "Hasil klip"))
                     empty = gr.HTML(EMPTY_HTML, elem_classes="ac-plain")
+                    import antrean as _aq
+                    _resumed = _aq.resume_all(C.process)  # lanjutkan pekerjaan yang terputus di sesi sebelumnya
+                    queue_md = gr.Markdown(_aq.status_md() or (f"🔁 Melanjutkan {_resumed} antrean yang terputus..." if _resumed else ""),
+                                           elem_classes="ac-status")
+                    queue_clear = gr.Button("🗑️ Hapus daftar antrean gagal", size="sm", visible=False)
                     status = gr.Markdown(visible=False, elem_classes="ac-status")
                     gallery = gr.HTML(visible=False, elem_classes="ac-plain")
                     import prefs as _pf
@@ -702,6 +716,21 @@ def build(C):
             return gr.update(value=prefs.summary(), visible=has), gr.update(visible=has)
 
         demo.load(on_load, None, [pref_md, reset_pref])
+
+        def on_queue_tick():
+            import antrean
+            md = antrean.status_md()
+            return gr.update(value=md), gr.update(visible="Gagal dilanjutkan" in md)
+
+        def on_queue_clear():
+            import antrean
+            antrean.clear_failed()
+            return on_queue_tick()
+
+        if hasattr(gr, "Timer"):
+            gr.Timer(5).tick(on_queue_tick, None, [queue_md, queue_clear], show_progress="hidden")
+        demo.load(on_queue_tick, None, [queue_md, queue_clear])
+        queue_clear.click(on_queue_clear, None, [queue_md, queue_clear])
         rate_box.input(on_rate, rate_box, [pref_md, reset_pref])
         reset_pref.click(on_reset, None, [pref_md, reset_pref])
         folder_btn.click(C.open_folder, None, None)

@@ -208,6 +208,14 @@ ANTREAN GPU BERSAMA SUTTLEFISH (JEDA OTOMATIS)
 - Status GPU tampil di bagian atas aplikasi (🚦). Kalau salah satu aplikasi ditutup paksa, kuncinya
   kedaluwarsa sendiri setelah 60 detik.
 
+ANTREAN TERSIMPAN (LANJUT SENDIRI SETELAH DITUTUP)
+- Setiap "Buat Klip" dicatat di hasil\_antrean. Kalau AutoClipper ditutup / PC restart / update di tengah
+  proses, pekerjaan itu otomatis dilanjutkan di latar belakang saat AutoClipper dibuka lagi
+  (status 🔁 di kolom hasil; hasilnya masuk ke 📂 folder hasil seperti biasa).
+- Video yang sudah diunduh & transkrip yang sudah jadi tidak diulang dari nol (cache).
+- Dicoba ulang maksimal 2 kali; kalau tetap gagal (mis. video dihapus/private) tampil di daftar
+  "Gagal dilanjutkan" dan bisa dihapus dengan tombol 🗑️.
+
 CEK KAPASITAS SEBELUM RENDER (SUPAYA TIDAK MACET)
 - Sebelum membuat klip, AutoClipper mengecek VRAM kosong (±3,5 GB untuk Whisper + AI), RAM (min 4 GB),
   suhu GPU (< 85 °C) dan disk (< 10 GB: peringatan, < 5 GB: ditahan dengan pesan).
