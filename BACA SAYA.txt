@@ -24,6 +24,20 @@ FITUR PRO
 - AI lokal (Ollama) membaca video panjang per bagian, jadi video 1-3 jam pun bisa.
 - Tombol "Buka folder hasil".
 
+WARNA / COLOR GRADING (panel 5)
+- Standar (tanpa LUT): warna asli (+ efek "Warna lebih hidup" kalau dicentang).
+- Otomatis sesuai suasana: tiap klip dianalisis (kata-kata + gambar) lalu diberi LUT bawaan:
+    horor (seram/takut/kaget + panik)  -> teal gelap & dingin
+    aksi (kill/tembak/menang/game)     -> kontras tajam, warna kuat
+    lucu (wkwk/ngakak/haha)            -> cerah & hangat
+    malam (gambar gelap)               -> bayangan diangkat, sejuk
+    lainnya                            -> natural
+  Suasana tiap klip ditulis di status setelah selesai.
+- Custom (.cube): pakai LUT sendiri, misalnya buatan ProLuth (khincreator.com/proluth),
+  DaVinci Resolve, atau Premiere. Ekspor LUT 3D .cube (33 disarankan), lalu upload.
+  LUT tersimpan di folder efek/lut dan pilihan terakhir diingat.
+- Kekuatan LUT 0-100% (bawaan 80%) supaya warnanya tidak berlebihan.
+
 TEMPLATE ANIMASI (panel 6) - HyperFrames
 - Intro 1,8 detik: judul klip muncul kata per kata dengan animasi, satu kata disorot warna,
   lalu latar berubah tajam dan menyatu mulus dengan klip.

@@ -225,3 +225,174 @@ def ensure_sfx():
 
 def color_filter():
     return "eq=contrast=1.06:saturation=1.22:gamma=1.02,unsharp=5:5:0.55:3:3:0"
+
+
+# ---------------------------------------------------------------- LUT (.cube)
+LUT_DIR = FX_DIR / "lut"
+SETTINGS = FX_DIR / "settings.json"
+
+
+def lut_list():
+    LUT_DIR.mkdir(parents=True, exist_ok=True)
+    return sorted(p.name for p in LUT_DIR.glob("*.cube"))  # LUT bawaan (_auto) tidak ikut terdaftar
+
+
+def lut_valid(path):
+    """Cek file .cube: harus punya LUT_3D_SIZE dan jumlah baris data yang cocok."""
+    try:
+        size, rows = None, 0
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                t = line.strip()
+                if not t or t.startswith("#"):
+                    continue
+                if t.upper().startswith("LUT_3D_SIZE"):
+                    size = int(t.split()[1])
+                elif t.upper().startswith("LUT_1D_SIZE"):
+                    return False, "LUT 1D tidak didukung, pakai LUT 3D"
+                elif t[0].isdigit() or t[0] in "-.":
+                    rows += 1
+        if not size:
+            return False, "bukan file LUT 3D (.cube) yang valid"
+        if rows < size ** 3:
+            return False, f"data LUT kurang ({rows} dari {size ** 3} baris)"
+        return True, f"LUT {size}³"
+    except Exception as e:
+        return False, str(e)
+
+
+def lut_import(src):
+    """Salin file .cube ke efek/lut dan kembalikan namanya."""
+    import shutil
+    ok, msg = lut_valid(src)
+    if not ok:
+        raise ValueError(f"File LUT tidak bisa dipakai: {msg}")
+    LUT_DIR.mkdir(parents=True, exist_ok=True)
+    name = re.sub(r"[^\w\-. ]", "", Path(src).name).strip() or "lut.cube"
+    if not name.lower().endswith(".cube"):
+        name += ".cube"
+    shutil.copy(src, LUT_DIR / name)
+    return name
+
+
+def load_settings():
+    import json
+    try:
+        return json.loads(SETTINGS.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_settings(**kw):
+    import json
+    d = load_settings()
+    d.update(kw)
+    FX_DIR.mkdir(parents=True, exist_ok=True)
+    SETTINGS.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+# ---------------------------------------------------------------- LUT otomatis (sesuai suasana)
+# LUT bawaan dibuat sendiri oleh program (bebas hak cipta), disimpan di efek/lut/_auto
+MOODS = {
+    "horor": "Horor (teal gelap, dingin)",
+    "aksi": "Aksi (kontras tajam, warna kuat)",
+    "lucu": "Lucu / hangat (cerah, hangat)",
+    "malam": "Malam (bayangan diangkat, sejuk)",
+    "natural": "Natural (sedikit kontras & hangat)",
+}
+MOOD_WORDS = {
+    "horor": r"\bseram|\bserem|\btakut|\bhorror|\bhoror|\bhantu|\bngeri|\bkaget|\bastaga|\bmerinding|\bsetan|\bjumpscare|\bscary",
+    "lucu": r"\bngakak|\bwkwk|\bhaha|\bhehe|\blucu|\bkocak|\blol\b|\bngakak|\bfunny|\blawak",
+    "aksi": r"\bkill|\bsavage|\bmaniac|\btembak|\bheadshot|\bwar\b|\bperang|\bkejar|\bkabur|\bclutch|\bbooyah|\bwinner|\bmenang|\blawan",
+}
+
+
+def _clamp(x):
+    return np.clip(x, 0.0, 1.0)
+
+
+def _grade(mood, R, G, B):
+    l = 0.2126 * R + 0.7152 * G + 0.0722 * B
+    if mood == "horor":
+        R, G, B = [l + 0.55 * (c - l) for c in (R, G, B)]
+        sh = (1 - l) ** 2
+        R, G, B = R - 0.08 * sh, G + 0.03 * sh, B + 0.10 * sh
+        R, G, B = [_clamp(c) ** 1.18 * 0.96 for c in (R, G, B)]
+    elif mood == "aksi":
+        R, G, B = [l + 1.28 * (c - l) for c in (R, G, B)]
+        R, G, B = [_clamp(c) for c in (R, G, B)]
+        R, G, B = [c + 0.10 * np.sin(np.pi * (c - 0.5)) for c in (R, G, B)]  # S-curve kontras
+        hi = l ** 2
+        R, G, B = R + 0.03 * hi, G + 0.01 * hi, B - 0.02 * hi
+    elif mood == "lucu":
+        R, G, B = [l + 1.15 * (c - l) for c in (R, G, B)]
+        R, G, B = R * 1.04 + 0.02, G * 1.01 + 0.015, B * 0.95
+        R, G, B = [_clamp(c) ** 0.92 for c in (R, G, B)]
+    elif mood == "malam":
+        R, G, B = [_clamp(c) ** 0.8 for c in (R, G, B)]  # angkat bayangan
+        R, G, B = R * 0.97, G * 1.0, B * 1.05
+        R, G, B = [l + 1.1 * (c - l) for c in (R, G, B)]
+    else:  # natural
+        R, G, B = [l + 1.1 * (c - l) for c in (R, G, B)]
+        R, G, B = [c + 0.05 * np.sin(np.pi * (_clamp(c) - 0.5)) for c in (R, G, B)]
+        R, G, B = R * 1.02, G, B * 0.98
+    return _clamp(R), _clamp(G), _clamp(B)
+
+
+def preset_lut(mood, size=33):
+    """Buat (sekali) file LUT bawaan untuk suasana tertentu dan kembalikan path-nya."""
+    d = LUT_DIR / "_auto"
+    d.mkdir(parents=True, exist_ok=True)
+    path = d / f"{mood}.cube"
+    if path.exists():
+        return str(path)
+    t = np.linspace(0, 1, size)
+    B, G, R = np.meshgrid(t, t, t, indexing="ij")  # urutan .cube: R berubah paling cepat
+    R2, G2, B2 = _grade(mood, R, G, B)
+    data = np.stack([R2.ravel(), G2.ravel(), B2.ravel()], axis=1)
+    head = f'TITLE "AutoClipper {mood}"\nLUT_3D_SIZE {size}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n'
+    body = "\n".join(f"{r:.6f} {g:.6f} {b:.6f}" for r, g, b in data)
+    path.write_text(head + body + "\n", encoding="utf-8")
+    return str(path)
+
+
+def frame_stats(video, start, end, samples=5):
+    """Rata-rata kecerahan (0-1) & saturasi (0-1) beberapa frame di rentang klip."""
+    import cv2
+    cap = cv2.VideoCapture(str(video))
+    vals, sats = [], []
+    for k in range(samples):
+        t = start + (end - start) * (k + 0.5) / samples
+        cap.set(cv2.CAP_PROP_POS_MSEC, t * 1000)
+        ok, fr = cap.read()
+        if not ok:
+            continue
+        hsv = cv2.cvtColor(cv2.resize(fr, (160, 90)), cv2.COLOR_BGR2HSV)
+        vals.append(hsv[..., 2].mean() / 255.0)
+        sats.append(hsv[..., 1].mean() / 255.0)
+    cap.release()
+    if not vals:
+        return 0.5, 0.4
+    return float(np.mean(vals)), float(np.mean(sats))
+
+
+def detect_mood(text, brightness, saturation, content="", action_level=0.0):
+    """Pilih suasana klip dari kata-kata + gambar. Kembalikan (mood, alasan)."""
+    low = (text or "").lower()
+    hits = {m: len(re.findall(p, low)) for m, p in MOOD_WORDS.items()}
+    dark = brightness < 0.30
+    # "kabur / tolong / ngumpet" di klip yang ada kata seram = ketakutan, bukan aksi
+    fear = len(re.findall(r"\bkabur|\blari\b|\btolong|\bngumpet|\bsembunyi|\bjangan\b", low))
+    if hits["horor"] >= 1 and hits["horor"] + fear >= 2:
+        return "horor", f"kata seram ×{hits['horor']}" + (f", panik ×{fear}" if fear else "") + (", gambar gelap" if dark else "")
+    if hits["horor"] >= 2 or (hits["horor"] >= 1 and dark):
+        return "horor", f"kata seram ×{hits['horor']}" + (", gambar gelap" if dark else "")
+    if hits["lucu"] >= 2 and hits["lucu"] >= hits["aksi"]:
+        return "lucu", f"tawa/lucu ×{hits['lucu']}"
+    if hits["aksi"] >= 2 or action_level > 1.0 or (content.startswith("Game") and saturation > 0.25):
+        return "aksi", "aksi/game" + (f", kata aksi ×{hits['aksi']}" if hits["aksi"] else "")
+    if dark:
+        return "malam", f"gambar gelap ({int(brightness * 100)}%)"
+    if hits["lucu"]:
+        return "lucu", "suasana santai/lucu"
+    return "natural", "netral"

@@ -994,7 +994,16 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
         return len(extra) // 2  # indeks input (0 = video)
 
     chain = []
-    if fx.get("color"):
+    if fx.get("lut"):  # color grading dari file .cube (mis. buatan ProLuth), dicampur sesuai kekuatan
+        shutil.copy(fx["lut"], Path(out_path).parent / "grade.cube")
+        strength = max(0.0, min(1.0, float(fx.get("lut_strength", 1.0))))
+        if strength >= 0.99:
+            graph += f";{vlabel}lut3d=file=grade.cube:interp=tetrahedral[vlut]"
+        else:
+            graph += (f";{vlabel}format=yuv420p,split[lo][lg];[lg]lut3d=file=grade.cube:interp=tetrahedral[lgo];"
+                      f"[lo][lgo]blend=all_mode=normal:all_opacity={strength:.2f}[vlut]")
+        vlabel = "[vlut]"
+    elif fx.get("color"):
         chain.append(effects.color_filter())
     if fx.get("zoom"):
         chain.append(effects.zoom_filter(fx["zoom"]))
@@ -1054,6 +1063,11 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
         if not use_nvenc:
             raise
         run_ffmpeg(base + enc_args(False) + [Path(out_path).name], cwd=cwd)
+    finally:
+        try:
+            (Path(cwd) / "grade.cube").unlink()
+        except Exception:
+            pass
 
 
 def safe_name(t, n=50):
@@ -1247,7 +1261,15 @@ def process_one(url, upload, opts, prog, job_root):
     uses_facecam = bool(scene.get("facecam")) and (opts["crop"].startswith("Otomatis")
                                                    or opts["crop"].startswith("Facecam"))
     import effects
-    fx_on = any(opts.get(k) for k in ("fx_color", "fx_zoom", "fx_emoji", "fx_sfx", "fx_bar")) or opts.get("logo")
+    lut_mode = opts.get("lut_mode") or ("custom" if opts.get("lut") else "standar")
+    if lut_mode == "custom" and not opts.get("lut"):
+        lut_mode = "standar"
+    fx_on = (any(opts.get(k) for k in ("fx_color", "fx_zoom", "fx_emoji", "fx_sfx", "fx_bar"))
+             or opts.get("logo") or lut_mode != "standar")
+    pct = int(opts.get("lut_strength", 0.8) * 100)
+    if lut_mode == "custom":
+        log.append(f"🎨 Warna: LUT custom {Path(opts['lut']).name} ({pct}%)")
+    mood_notes = []
     loud_db = None
     if has_audio and opts.get("fx_zoom"):
         try:
@@ -1308,7 +1330,21 @@ def process_one(url, upload, opts, prog, job_root):
         if fx_on:
             wds = effects.clip_words(segments, c["start"], c["end"], mapper)
             pl = effects.plan(wds, loud_db, c["start"], c["end"], mapper, final_len)
-            fx = {"color": opts.get("fx_color"), "bar": opts.get("fx_bar"), "total": final_len}
+            clip_lut = opts.get("lut") if lut_mode == "custom" else None
+            if lut_mode == "otomatis":
+                try:
+                    br, sat = effects.frame_stats(video, c["start"], c["end"])
+                    act = 0.0
+                    if action is not None and len(action):
+                        a_, b_ = int(c["start"] / 0.5), max(int(c["start"] / 0.5) + 1, int(c["end"] / 0.5))
+                        act = float(action[a_:b_].mean()) if a_ < len(action) else 0.0
+                    mood, why = effects.detect_mood(txt, br, sat, content, act)
+                    clip_lut = effects.preset_lut(mood)
+                    mood_notes.append(f"{k}. {effects.MOODS[mood].split(' (')[0]} ({why})")
+                except Exception as ex:
+                    print("Deteksi suasana gagal:", ex)
+            fx = {"color": opts.get("fx_color") and not clip_lut, "bar": opts.get("fx_bar"), "total": final_len,
+                  "lut": clip_lut, "lut_strength": opts.get("lut_strength", 0.8)}
             if opts.get("fx_zoom"):
                 fx["zoom"] = pl["zoom"]
             if opts.get("fx_emoji"):
@@ -1353,6 +1389,8 @@ def process_one(url, upload, opts, prog, job_root):
         saved = (c["end"] - c["start"]) - final_len
         rows.append([title[:30], k, c["title"], ass_time(c["start"])[:-3], f"{final_len:.0f} dtk"
                      + (f" (-{saved:.0f})" if saved >= 1 else ""), c["score"], " ".join(c["hashtags"][:4])])
+    if mood_notes:
+        log.append(f"🎨 Warna otomatis ({pct}%): " + " · ".join(mood_notes))
     (job / "semua_caption.txt").write_text("\n".join(captions), encoding="utf-8")
     log.append(f"✅ {len(outputs)} klip → `{job}`")
     return gallery, rows, outputs, log, job

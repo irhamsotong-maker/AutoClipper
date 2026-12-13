@@ -281,6 +281,18 @@ FX_NAMES = ["💬 Subtitle animasi", "😱 Emoji otomatis", "🔍 Zoom otomatis"
             "▬ Progress bar", "🎨 Warna lebih hidup"]
 
 
+NO_LUT = "(Tanpa LUT)"
+LUT_MODES = ["Standar (tanpa LUT)", "Otomatis sesuai suasana", "Custom (.cube)"]
+
+
+def _lut_path(name):
+    import effects
+    if not name or name == NO_LUT:
+        return None
+    p = effects.LUT_DIR / name
+    return str(p) if p.exists() else None
+
+
 TPL_NAMES = ["🎬 Intro judul animasi", "👋 Outro follow / part 2"]
 
 
@@ -303,7 +315,8 @@ def build(C):
     import inspect
 
     def run(urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook, silence,
-            ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta, progress=gr.Progress()):
+            ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta, lut_mode, lut_name, lut_strength,
+            progress=gr.Progress()):
         fxs = set(fx_list or [])
         tps = set(tpl_list or [])
         opts = dict(content=content, game=game, game_voice=gvoice, n_clips=n, min_len=mn, max_len=mx,
@@ -314,7 +327,13 @@ def build(C):
                     fx_sfx=FX_NAMES[3] in fxs, fx_bar=FX_NAMES[4] in fxs, fx_color=FX_NAMES[5] in fxs,
                     watermark=(watermark or "").strip(), logo=logo or None,
                     tpl_intro=TPL_NAMES[0] in tps, tpl_outro=TPL_NAMES[1] in tps,
-                    tpl_cta=(tpl_cta or "").strip())
+                    tpl_cta=(tpl_cta or "").strip(),
+                    lut_mode={LUT_MODES[1]: "otomatis", LUT_MODES[2]: "custom"}.get(lut_mode, "standar"),
+                    lut=_lut_path(lut_name) if lut_mode == LUT_MODES[2] else None,
+                    lut_strength=float(lut_strength or 80) / 100.0)
+        if opts["lut_mode"] == "custom" and not opts["lut"]:
+            raise gr.Error("Mode warna Custom dipilih, tapi belum ada file LUT. Upload file .cube dulu "
+                           "atau pilih mode Standar / Otomatis.")
         try:
             gal, rows, files, log = C.process(urls, upload, opts, progress)
         except Exception as e:
@@ -394,6 +413,21 @@ def build(C):
                     gr.HTML(elem_classes="ac-plain", value=step(5, "Efek PRO", "bikin klip lebih hidup"))
                     fx_list = gr.CheckboxGroup(FX_NAMES, value=list(FX_NAMES), show_label=False, container=False,
                                                elem_classes="ac-tiles four")
+                    import effects as _fx
+                    _st = _fx.load_settings()
+                    _luts = [NO_LUT] + _fx.lut_list()
+                    _lut0 = _st.get("lut") if _st.get("lut") in _luts else NO_LUT
+                    _mode0 = _st.get("lut_mode", LUT_MODES[0]) if _st.get("lut_mode") in LUT_MODES else LUT_MODES[0]
+                    lut_mode = gr.Radio(LUT_MODES, value=_mode0, label="🎞️ Warna (color grading)",
+                                        info="Otomatis: horor → teal gelap, aksi → kontras tajam, lucu → hangat, "
+                                             "malam → bayangan diangkat, lainnya → natural")
+                    lut_strength = gr.Slider(0, 100, value=_st.get("lut_strength", 80), step=5,
+                                             label="Kekuatan LUT (%)", visible=_mode0 != LUT_MODES[0])
+                    with gr.Group(visible=_mode0 == LUT_MODES[2]) as lut_box:
+                        lut_name = gr.Dropdown(_luts, value=_lut0, label="LUT custom (.cube)",
+                                               info="Buat look sendiri di ProLuth / DaVinci / Premiere, lalu upload")
+                        lut_up = gr.File(label="Upload file .cube", file_types=[".cube"], type="filepath", height=120)
+                    lut_msg = gr.Markdown()
                     watermark = gr.Textbox(label="Watermark teks (opsional)", placeholder="@namaakunmu",
                                            max_lines=1)
                     logo = gr.File(label="Logo (opsional, PNG transparan) — tampil di pojok kiri atas",
@@ -436,11 +470,38 @@ def build(C):
             return run(urls, upload, names.get(content, content), *rest, progress=progress)
 
         content.change(on_content, content, [game_box, crop, silence, mn, mx])
+
+        def on_lut_upload(path):
+            import effects
+            if not path:
+                return gr.update(), ""
+            try:
+                name = effects.lut_import(path)
+            except Exception as e:
+                return gr.update(), f"⚠️ {e}"
+            effects.save_settings(lut=name)
+            effects.save_settings(lut_mode=LUT_MODES[2])
+            return (gr.update(choices=[NO_LUT] + effects.lut_list(), value=name),
+                    f"✅ LUT **{name}** tersimpan dan dipilih. Efek 'Warna lebih hidup' otomatis dilewati.")
+
+        def on_lut_change(mode, name, strength):
+            import effects
+            effects.save_settings(lut_mode=mode, lut=name, lut_strength=strength)
+
+        def on_mode(mode, name, strength):
+            on_lut_change(mode, name, strength)
+            return gr.update(visible=mode != LUT_MODES[0]), gr.update(visible=mode == LUT_MODES[2])
+
+        lut_up.upload(on_lut_upload, lut_up, [lut_name, lut_msg])
+        lut_mode.change(on_mode, [lut_mode, lut_name, lut_strength], [lut_strength, lut_box])
+        lut_name.change(on_lut_change, [lut_mode, lut_name, lut_strength], None)
+        lut_strength.release(on_lut_change, [lut_mode, lut_name, lut_strength], None)
         btn.click(None, None, None,
                   js="() => { const el = document.querySelector('.ac-right');"
                      " if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); }")
         btn.click(run_wrap, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos,
-                             hook, silence, ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta],
+                             hook, silence, ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta,
+                             lut_mode, lut_name, lut_strength],
                   [empty, gallery, files, status])
         folder_btn.click(C.open_folder, None, None)
 
