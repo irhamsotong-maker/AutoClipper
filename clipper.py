@@ -1099,6 +1099,38 @@ def layout_label(mode, scene):
     return "Otomatis → Gameplay kotak tengah + blur"
 
 
+def attach_templates(out, c, opts, use_intro, use_outro, has_audio, whoosh=None, gamey=False):
+    """Render intro/outro HyperFrames untuk klip ini lalu gabungkan. Kembalikan tambahan durasi."""
+    import hf_templates
+    tdir = Path(out).parent / "_tpl"
+    tdir.mkdir(exist_ok=True)
+    stem = Path(out).stem
+    handle = (opts.get("watermark") or "").strip()
+    intro = outro = None
+    added = 0.0
+    if use_intro:
+        bg = hf_templates.frame(out, tdir / f"{stem}_first.jpg", FFMPEG)
+        title = re.sub(r"\.\.\.$", "", c["title"]).strip()
+        intro = hf_templates.render("intro", {
+            "title": title, "highlight": hf_templates.pick_highlight(title),
+            "tag": opts.get("tpl_tag") or ("🎮 MOMEN EPIC" if gamey else "🔥 TONTON SAMPAI HABIS"),
+            "handle": handle}, tdir / f"{stem}_intro.mp4", bg=bg, ffmpeg=FFMPEG)
+        added += 1.8
+    if use_outro:
+        bg = hf_templates.frame(out, tdir / f"{stem}_last.jpg", FFMPEG, at_end=True)
+        letters = re.findall(r"[A-Za-z0-9]", handle)
+        outro = hf_templates.render("outro", {
+            "handle": handle, "cta": (opts.get("tpl_cta") or "FOLLOW UNTUK PART 2").strip(),
+            "initial": letters[0] if letters else "★", "has_logo": "1" if opts.get("logo") else "0"},
+            tdir / f"{stem}_outro.mp4", bg=bg, logo=opts.get("logo"), ffmpeg=FFMPEG)
+        added += 2.4
+    tmp = Path(out).with_name(stem + "_tpl.mp4")
+    hf_templates.attach(out, intro, outro, tmp, run_ffmpeg, FFMPEG, HW["nvenc"], has_audio, whoosh)
+    os.replace(tmp, out)
+    shutil.rmtree(tdir, ignore_errors=True)
+    return added
+
+
 def process_one(url, upload, opts, prog, job_root):
     import game_mode
     import scene as scene_mod
@@ -1228,6 +1260,19 @@ def process_one(url, upload, opts, prog, job_root):
             sfx_files = effects.ensure_sfx()
         except Exception as ex:
             print("Sound effect gagal dibuat:", ex)
+    # --- template animasi HyperFrames (intro / outro) ---
+    tpl_intro, tpl_outro = bool(opts.get("tpl_intro")), bool(opts.get("tpl_outro"))
+    if tpl_intro or tpl_outro:
+        import hf_templates
+        ok_t, msg_t = hf_templates.status()
+        if not ok_t:
+            ok_t, msg_t = hf_templates.ensure_installed(prog.sub(0.74, 0.75))
+        if ok_t:
+            log.append("🎬 Template animasi HyperFrames: "
+                       + " + ".join(x for x, on in (("intro judul", tpl_intro), ("outro follow", tpl_outro)) if on))
+        else:
+            log.append(f"⚠️ Template animasi dilewati: {msg_t}")
+            tpl_intro = tpl_outro = False
     fs_ = SUB_SIZES.get(opts["sub_size"], 78)
     emoji_y = {"Bawah": 1920 - 520 - 2 * fs_ - 250, "Tengah": 960 - fs_ - 280,
                "Atas": 380 + fs_ + 40}.get(opts["sub_pos"], 1100)
@@ -1278,15 +1323,23 @@ def process_one(url, upload, opts, prog, job_root):
             if opts.get("logo"):
                 fx["logo"] = opts["logo"]
         ass = None
-        if (opts["subtitles"] and segments) or opts["hook_title"] or (opts.get("watermark") or "").strip():
+        if (opts["subtitles"] and segments) or (opts["hook_title"] and not tpl_intro) or (opts.get("watermark") or "").strip():
             ass = job / f"{name}.ass"
             build_ass(segments, c["start"], c["end"], ass, mapper, opts["subtitles"] and bool(segments),
                       opts["sub_style"], opts["sub_size"], opts["sub_pos"],
-                      c["title"] if opts["hook_title"] else None, total_len=final_len,
+                      c["title"] if (opts["hook_title"] and not tpl_intro) else None, total_len=final_len,
                       hook_y=640 if uses_facecam else None, animate=bool(opts.get("fx_anim")),
                       emphasis=bool(opts.get("fx_anim")), watermark=opts.get("watermark") or "")
         out = job / f"{name}.mp4"
         render_clip(video, w, h, has_audio, c, out, opts["crop"], ass, HW["nvenc"], intervals, None, scene, fx)
+        if tpl_intro or tpl_outro:
+            p((k - 0.5) / max(1, len(clips)), f"Template animasi klip {k}/{len(clips)}...")
+            try:
+                final_len += attach_templates(out, c, opts, tpl_intro, tpl_outro, has_audio,
+                                              sfx_files[0] if sfx_files else None, is_game or is_stream)
+            except Exception as ex:
+                print("Template animasi gagal:", ex)
+                log.append(f"⚠️ Template klip {k} gagal: {str(ex)[:160]}")
         if ass:
             try:
                 ass.unlink()

@@ -24,6 +24,17 @@ FITUR PRO
 - AI lokal (Ollama) membaca video panjang per bagian, jadi video 1-3 jam pun bisa.
 - Tombol "Buka folder hasil".
 
+TEMPLATE ANIMASI (panel 6) - HyperFrames
+- Intro 1,8 detik: judul klip muncul kata per kata dengan animasi, satu kata disorot warna,
+  lalu latar berubah tajam dan menyatu mulus dengan klip.
+- Outro 2,4 detik: logo/inisial, nama akun (dari "Watermark teks"), tombol "FOLLOW UNTUK PART 2"
+  yang berdenyut + Like/Komen/Share. Tulisan tombol bisa diganti.
+- Butuh Node.js (dipasang otomatis oleh START.bat). HyperFrames & Chrome untuk render dipasang
+  otomatis ke folder .hf saat pertama dipakai (sekali saja, butuh internet, beberapa menit).
+- Kalau Node.js/HyperFrames belum siap atau gagal, klip tetap jadi tanpa intro/outro.
+- Template bisa diubah sendiri: templates/intro/index.html dan templates/outro/index.html
+  (HTML + GSAP). Dibuat dengan HyperFrames (Apache-2.0) dan GSAP.
+
 EFEK PRO (panel 5)
 - Subtitle animasi: tiap potongan muncul membesar; kata penting (anjir, serem, savage,
   rahasia, uang, ...) berwarna merah-oranye & lebih besar.

@@ -58,6 +58,18 @@ if not exist ".venv\.installed" (
   echo ok> ".venv\.installed"
 )
 
+rem --- Node.js untuk template animasi HyperFrames (sekali saja) ---
+if not exist ".venv\.node" (
+  where node >nul 2>&1
+  if errorlevel 1 (
+    if not exist "%ProgramFiles%\nodejs\node.exe" (
+      echo Memasang Node.js untuk template animasi ^(sekali saja^)...
+      winget install -e --id OpenJS.NodeJS.LTS --accept-source-agreements --accept-package-agreements
+    )
+  )
+  echo ok> ".venv\.node"
+)
+
 rem --- Buat shortcut di Desktop (sekali saja) ---
 if not exist ".venv\.shortcut" (
   powershell -NoProfile -ExecutionPolicy Bypass -Command "$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $d 'AutoClipper.lnk')); $s.TargetPath='%~dp0START.bat'; $s.WorkingDirectory='%~dp0'; $s.IconLocation='%SystemRoot%\System32\imageres.dll,18'; $s.Save()" >nul 2>&1

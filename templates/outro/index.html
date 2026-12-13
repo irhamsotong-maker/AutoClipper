@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="id" data-resolution="portrait" data-composition-variables='[
+  {"id":"handle","type":"string","label":"Akun","default":"@akunmu"},
+  {"id":"cta","type":"string","label":"Ajakan","default":"FOLLOW UNTUK PART 2"},
+  {"id":"sub","type":"string","label":"Teks kecil","default":"❤️ Like   💬 Komen   🔁 Share"},
+  {"id":"initial","type":"string","label":"Inisial","default":"A"},
+  {"id":"has_logo","type":"string","label":"Ada logo","default":"0"},
+  {"id":"accent","type":"color","label":"Warna aksen","default":"#ec4899"},
+  {"id":"accent2","type":"color","label":"Warna aksen 2","default":"#8b5cf6"}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+      #root { position: relative; width: 1080px; height: 1920px; overflow: hidden;
+        font-family: "Montserrat", sans-serif; }
+      #bg { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover;
+        filter: blur(0px) brightness(1); transform: scale(1); }
+      #shade { position: absolute; inset: 0; opacity: 0;
+        background: radial-gradient(800px 900px at 50% 46%, rgba(20,10,40,.35) 0%, rgba(0,0,0,.8) 100%); }
+      #glow { position: absolute; width: 900px; height: 900px; left: 90px; top: 360px; border-radius: 50%;
+        background: radial-gradient(circle, var(--a1) 0%, transparent 65%); opacity: 0; filter: blur(40px); }
+      #card { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 34px; }
+      #avatar { width: 260px; height: 260px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
+        background: linear-gradient(135deg, var(--a2), var(--a1)); border: 10px solid #fff;
+        box-shadow: 0 24px 70px rgba(0,0,0,.55); color: #fff; font-weight: 900; font-size: 130px; }
+      #avatar img { width: 100%; height: 100%; object-fit: cover; }
+      #handle { color: #fff; font-weight: 900; font-size: 64px; letter-spacing: .01em;
+        text-shadow: 0 6px 30px rgba(0,0,0,.6); }
+      #btn { margin-top: 18px; padding: 34px 60px; border-radius: 28px; color: #fff; font-weight: 900; font-size: 56px;
+        letter-spacing: .02em; background: linear-gradient(135deg, var(--a2), var(--a1) 60%, #f97316);
+        box-shadow: 0 22px 60px rgba(236,72,153,.55); white-space: nowrap; }
+      #sub { color: rgba(255,255,255,.9); font-weight: 800; font-size: 40px; margin-top: 10px; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="2.4"
+         data-width="1080" data-height="1920">
+      <img id="bg" class="clip" src="./bg.jpg" data-start="0" data-duration="2.4" alt="" />
+      <div id="shade" class="clip" data-start="0" data-duration="2.4"></div>
+      <div id="glow" class="clip" data-start="0" data-duration="2.4"></div>
+      <div id="card" class="clip" data-start="0" data-duration="2.4">
+        <div id="avatar"></div>
+        <div id="handle"></div>
+        <div id="btn"></div>
+        <div id="sub"></div>
+      </div>
+    </div>
+    <script>
+      const v = (window.__hyperframes && window.__hyperframes.getVariables()) || {};
+      const root = document.getElementById("root");
+      root.style.setProperty("--a1", v.accent || "#ec4899");
+      root.style.setProperty("--a2", v.accent2 || "#8b5cf6");
+      const av = document.getElementById("avatar");
+      if (v.has_logo === "1") {
+        const img = document.createElement("img");
+        img.src = "./logo.png";
+        av.appendChild(img);
+      } else {
+        av.textContent = (v.initial || "A").slice(0, 1).toUpperCase();
+      }
+      document.getElementById("handle").textContent = v.handle || "";
+      if (!v.handle) document.getElementById("handle").style.display = "none";
+      const btn = document.getElementById("btn");
+      btn.textContent = (v.cta || "FOLLOW UNTUK PART 2") + " 👉";
+      let fs = 56;
+      while (btn.scrollWidth > 960 && fs > 30) { fs -= 2; btn.style.fontSize = fs + "px"; }
+      document.getElementById("sub").textContent = v.sub || "";
+
+      const tl = gsap.timeline({ paused: true });
+      // masuk dari frame terakhir klip: latar pelan-pelan blur & gelap
+      tl.to("#bg", { filter: "blur(24px) brightness(0.55)", scale: 1.1, duration: 0.45, ease: "power2.out" }, 0);
+      tl.to("#shade", { opacity: 1, duration: 0.45 }, 0);
+      tl.to("#glow", { opacity: 0.55, duration: 0.6 }, 0.15);
+      tl.fromTo("#avatar", { scale: 0, rotation: -25 }, { scale: 1, rotation: 0, duration: 0.5, ease: "back.out(2.2)" }, 0.18);
+      tl.fromTo("#handle", { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: "power3.out" }, 0.38);
+      tl.fromTo("#btn", { scale: 0.3, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: "back.out(2.6)" }, 0.52);
+      tl.to("#btn", { scale: 1.07, duration: 0.28, ease: "sine.inOut", yoyo: true, repeat: 4 }, 1.0);
+      tl.fromTo("#sub", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.35 }, 0.8);
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

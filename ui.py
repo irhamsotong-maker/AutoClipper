@@ -281,6 +281,18 @@ FX_NAMES = ["💬 Subtitle animasi", "😱 Emoji otomatis", "🔍 Zoom otomatis"
             "▬ Progress bar", "🎨 Warna lebih hidup"]
 
 
+TPL_NAMES = ["🎬 Intro judul animasi", "👋 Outro follow / part 2"]
+
+
+def tpl_status_text():
+    try:
+        import hf_templates
+        ok, msg = hf_templates.status()
+    except Exception as e:
+        ok, msg = False, str(e)
+    return ("🟢 HyperFrames siap" if ok else f"🟡 {msg}")
+
+
 def step(n, title, hint=""):
     return f'<div class="ac-step"><i>{n}</i>{title}{f"<small>{hint}</small>" if hint else ""}</div>'
 
@@ -291,15 +303,18 @@ def build(C):
     import inspect
 
     def run(urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook, silence,
-            ai, wm, manual, fx_list, watermark, logo, progress=gr.Progress()):
+            ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta, progress=gr.Progress()):
         fxs = set(fx_list or [])
+        tps = set(tpl_list or [])
         opts = dict(content=content, game=game, game_voice=gvoice, n_clips=n, min_len=mn, max_len=mx,
                     language=lang, crop=crop, subtitles=subs,
                     sub_style=style, sub_size=size, sub_pos=pos, hook_title=hook, remove_silence=silence,
                     ai_mode=ai, whisper=wm, manual=manual or "",
                     fx_anim=FX_NAMES[0] in fxs, fx_emoji=FX_NAMES[1] in fxs, fx_zoom=FX_NAMES[2] in fxs,
                     fx_sfx=FX_NAMES[3] in fxs, fx_bar=FX_NAMES[4] in fxs, fx_color=FX_NAMES[5] in fxs,
-                    watermark=(watermark or "").strip(), logo=logo or None)
+                    watermark=(watermark or "").strip(), logo=logo or None,
+                    tpl_intro=TPL_NAMES[0] in tps, tpl_outro=TPL_NAMES[1] in tps,
+                    tpl_cta=(tpl_cta or "").strip())
         try:
             gal, rows, files, log = C.process(urls, upload, opts, progress)
         except Exception as e:
@@ -383,6 +398,13 @@ def build(C):
                                            max_lines=1)
                     logo = gr.File(label="Logo (opsional, PNG transparan) — tampil di pojok kiri atas",
                                    file_types=["image"], type="filepath", height=110)
+                with gr.Group(elem_classes="ac-card"):
+                    gr.HTML(elem_classes="ac-plain", value=step(6, "Template animasi", "intro & outro HyperFrames"))
+                    tpl_list = gr.CheckboxGroup(TPL_NAMES, value=list(TPL_NAMES), show_label=False, container=False,
+                                                elem_classes="ac-tiles four")
+                    tpl_cta = gr.Textbox(label="Tulisan tombol outro", value="FOLLOW UNTUK PART 2", max_lines=1,
+                                         info="Nama akun di outro diambil dari Watermark teks; logo dari Logo")
+                    gr.Markdown(tpl_status_text())
                 btn = gr.Button("✨  Buat Klip Sekarang", variant="primary", size="lg", elem_classes="ac-go")
                 folder_btn = gr.Button("📂  Buka folder hasil", size="sm", elem_classes="ac-ghost")
 
@@ -418,7 +440,7 @@ def build(C):
                   js="() => { const el = document.querySelector('.ac-right');"
                      " if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); }")
         btn.click(run_wrap, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos,
-                             hook, silence, ai, wm, manual, fx_list, watermark, logo],
+                             hook, silence, ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta],
                   [empty, gallery, files, status])
         folder_btn.click(C.open_folder, None, None)
 

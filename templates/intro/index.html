@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="id" data-resolution="portrait" data-composition-variables='[
+  {"id":"title","type":"string","label":"Judul","default":"Momen paling gila di stream ini"},
+  {"id":"highlight","type":"string","label":"Kata disorot","default":""},
+  {"id":"tag","type":"string","label":"Label atas","default":"🔥 TONTON SAMPAI HABIS"},
+  {"id":"handle","type":"string","label":"Akun","default":""},
+  {"id":"accent","type":"color","label":"Warna aksen","default":"#ec4899"},
+  {"id":"accent2","type":"color","label":"Warna aksen 2","default":"#8b5cf6"}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; background: #000; }
+      #root { position: relative; width: 1080px; height: 1920px; overflow: hidden;
+        font-family: "Montserrat", sans-serif; }
+      #bg { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover;
+        filter: blur(26px) brightness(0.42) saturate(1.2); transform: scale(1.12); }
+      #shade { position: absolute; inset: 0;
+        background: radial-gradient(900px 900px at 50% 45%, rgba(0,0,0,0) 0%, rgba(0,0,0,.55) 100%); }
+      #stack { position: absolute; left: 70px; right: 70px; top: 0; bottom: 0; display: flex;
+        flex-direction: column; align-items: center; justify-content: center; gap: 46px; }
+      #tag { padding: 16px 34px; border-radius: 999px; color: #fff; font-weight: 900; font-size: 40px;
+        letter-spacing: .04em; background: linear-gradient(135deg, var(--a2), var(--a1));
+        box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+      #title { text-align: center; color: #fff; font-weight: 900; line-height: 1.08; text-transform: uppercase;
+        letter-spacing: -0.01em; text-shadow: 0 8px 0 rgba(0,0,0,.35), 0 18px 60px rgba(0,0,0,.6); }
+      .w { display: inline-block; margin: 0 .12em .1em; }
+      .hl { padding: .02em .22em .08em; border-radius: .18em; color: #fff; transform: rotate(-2deg);
+        background: linear-gradient(135deg, var(--a1), #f97316); box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+      #handle { color: rgba(255,255,255,.85); font-weight: 800; font-size: 38px; letter-spacing: .02em; }
+      #flash { position: absolute; inset: 0; background: #fff; opacity: 0; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="main" data-start="0" data-duration="1.8"
+         data-width="1080" data-height="1920">
+      <img id="bg" class="clip" src="./bg.jpg" data-start="0" data-duration="1.8" alt="" />
+      <div id="shade" class="clip" data-start="0" data-duration="1.8"></div>
+      <div id="stack" class="clip" data-start="0" data-duration="1.8">
+        <div id="tag"></div>
+        <div id="title"></div>
+        <div id="handle"></div>
+      </div>
+      <div id="flash" class="clip" data-start="0" data-duration="1.8"></div>
+    </div>
+    <script>
+      const v = (window.__hyperframes && window.__hyperframes.getVariables()) || {};
+      const root = document.getElementById("root");
+      root.style.setProperty("--a1", v.accent || "#ec4899");
+      root.style.setProperty("--a2", v.accent2 || "#8b5cf6");
+      document.getElementById("tag").textContent = v.tag || "";
+      if (!v.tag) document.getElementById("tag").style.display = "none";
+      document.getElementById("handle").textContent = v.handle || "";
+
+      // judul: tiap kata jadi <span>, kata yang disorot diberi kotak warna
+      const title = document.getElementById("title");
+      const words = String(v.title || "").trim().split(/\s+/).filter(Boolean);
+      const hl = String(v.highlight || "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      words.forEach((w) => {
+        const s = document.createElement("span");
+        s.className = "w";
+        s.textContent = w;
+        if (hl && w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "") === hl) s.classList.add("hl");
+        title.appendChild(s);
+      });
+      // ukuran huruf menyesuaikan panjang judul (maks ~4 baris)
+      let fs = words.length <= 3 ? 150 : words.length <= 5 ? 128 : words.length <= 8 ? 108 : 92;
+      title.style.fontSize = fs + "px";
+      while (title.scrollHeight > 760 && fs > 60) { fs -= 6; title.style.fontSize = fs + "px"; }
+
+      const tl = gsap.timeline({ paused: true });
+      tl.fromTo("#bg", { scale: 1.25 }, { scale: 1.12, duration: 1.3, ease: "power2.out" }, 0);
+      tl.fromTo("#tag", { y: -60, opacity: 0, scale: 0.7 }, { y: 0, opacity: 1, scale: 1, duration: 0.35, ease: "back.out(2.4)" }, 0.02);
+      tl.fromTo("#title .w", { y: 70, opacity: 0, scale: 0.4 },
+        { y: 0, opacity: 1, scale: 1, duration: 0.32, ease: "back.out(2.2)", stagger: Math.min(0.08, 0.6 / Math.max(1, words.length)) }, 0.1);
+      tl.fromTo("#title .hl", { rotation: -10 }, { rotation: -2, duration: 0.4, ease: "elastic.out(1.2, 0.5)" }, 0.45);
+      tl.fromTo("#handle", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" }, 0.5);
+      // keluar: teks membesar & hilang, latar menjadi tajam = menyatu dengan klip
+      tl.to("#stack", { scale: 1.18, opacity: 0, duration: 0.32, ease: "power2.in" }, 1.38);
+      tl.to("#bg", { filter: "blur(0px) brightness(1) saturate(1)", scale: 1.0, duration: 0.42, ease: "power2.inOut" }, 1.36);
+      tl.to("#shade", { opacity: 0, duration: 0.4 }, 1.38);
+      tl.fromTo("#flash", { opacity: 0 }, { opacity: 0.35, duration: 0.06 }, 1.36).to("#flash", { opacity: 0, duration: 0.18 }, 1.42);
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>
