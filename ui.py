@@ -229,6 +229,7 @@ CARDS_CSS = r"""
 .ac-tags { color: #c4b5fd; font-size: 12px; line-height:1.5; }
 .ac-acts { display:flex; gap:8px; margin-top:auto; padding-top:4px; }
 .ac-acts a.ac-btn[target] { flex: 0 0 38px; }
+.ac-acts { flex-wrap: wrap; }
 .ac-btn { flex:1; text-align:center; white-space:nowrap; padding: 8px 6px; border-radius: 10px; font-size: 12.5px; font-weight: 700;
   text-decoration:none !important; cursor:pointer; border:1px solid var(--ac-line); color: var(--ac-text) !important;
   background: rgba(255,255,255,0.04); transition: all .12s; }
@@ -267,6 +268,8 @@ def cards_html(gal, rows):
         except Exception:
             caption = str(title)
         url = file_url(path)
+        cov = Path(path).with_name(Path(path).stem + "_cover.jpg")
+        cov_url = file_url(cov) if cov.exists() else ""
         sc_cls = "ac-score" + ("" if isinstance(score, int) and score >= 85 else " mid")
         sc_txt = f"🔥 {score}" if isinstance(score, int) else "✂️ manual"
         rate_js = ("(function(el,v){{var c=el.closest('.ac-clip');var on=el.classList.contains('on');"
@@ -278,7 +281,7 @@ def cards_html(gal, rows):
         cards.append(f"""
 <div class="ac-clip" data-id="{html.escape(str(path), quote=True)}">
   <div class="ac-vid">
-    <video src="{url}#t=0.6" controls preload="metadata" playsinline></video>
+    <video src="{url if cov_url else url + '#t=0.6'}" {f'poster="{cov_url}"' if cov_url else ''} controls preload="metadata" playsinline></video>
     <div class="ac-rank">{html.escape(str(num))}</div><div class="{sc_cls}">{sc_txt}</div>
   </div>
   <div class="ac-info">
@@ -289,6 +292,7 @@ def cards_html(gal, rows):
       <a class="ac-btn pri" href="{url}" download="{html.escape(Path(path).name)}">⬇ Download</a>
       <a class="ac-btn" href="{file_url(Path(path).with_name(Path(path).stem + '_safezone.jpg'))}" target="_blank"
          title="Lihat bagian yang tertutup tombol TikTok/Reels/Shorts">🛡️</a>
+      {f'<a class="ac-btn" href="{cov_url}" download="{html.escape(cov.name)}" target="_blank" title="Download cover/thumbnail">🖼️</a>' if cov_url else ''}
       <span class="ac-btn" data-c="{html.escape(caption, quote=True)}"
         onclick="navigator.clipboard.writeText(this.dataset.c);this.innerText='✓ Disalin';setTimeout(()=>this.innerText='📋 Caption',1500)">📋 Caption</span>
     </div>
@@ -302,7 +306,8 @@ def cards_html(gal, rows):
 
 
 FX_NAMES = ["💬 Subtitle animasi", "😱 Emoji otomatis", "🔍 Zoom otomatis", "🔊 Sound effect",
-            "▬ Progress bar", "🎨 Warna lebih hidup"]
+            "▬ Progress bar", "🎨 Warna lebih hidup", "🗣️ Zoom wajah saat teriak", "🖼️ Cover otomatis"]
+SERIES = ["1 klip per momen", "Seri 2 part", "Seri 3 part"]
 
 
 FACECAM_SIZES = ["Atas 1/3 (disarankan)", "Atas 40%", "Atas 1/2 (fokus reaksi)", "Pojok kecil (fokus gameplay)"]
@@ -342,7 +347,7 @@ def build(C):
 
     def run(urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos, hook, silence,
             ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta, lut_mode, lut_name, lut_strength,
-            facecam_size, progress=gr.Progress()):
+            facecam_size, series, progress=gr.Progress()):
         fxs = set(fx_list or [])
         tps = set(tpl_list or [])
         opts = dict(content=content, game=game, game_voice=gvoice, n_clips=n, min_len=mn, max_len=mx,
@@ -351,6 +356,8 @@ def build(C):
                     ai_mode=ai, whisper=wm, manual=manual or "",
                     fx_anim=FX_NAMES[0] in fxs, fx_emoji=FX_NAMES[1] in fxs, fx_zoom=FX_NAMES[2] in fxs,
                     fx_sfx=FX_NAMES[3] in fxs, fx_bar=FX_NAMES[4] in fxs, fx_color=FX_NAMES[5] in fxs,
+                    fx_facezoom=FX_NAMES[6] in fxs, fx_cover=FX_NAMES[7] in fxs,
+                    series_parts=SERIES.index(series) + 1 if series in SERIES else 1,
                     watermark=(watermark or "").strip(), logo=logo or None,
                     tpl_intro=TPL_NAMES[0] in tps, tpl_outro=TPL_NAMES[1] in tps,
                     tpl_cta=(tpl_cta or "").strip(),
@@ -409,6 +416,8 @@ def build(C):
                 with gr.Group(elem_classes="ac-card"):
                     gr.HTML(elem_classes="ac-plain", value=step(3, "Klip", "jumlah & durasi"))
                     n = gr.Slider(1, 20, value=5, step=1, label="Jumlah klip per video")
+                    series = gr.Radio(SERIES, value=SERIES[0], label="📺 Seri",
+                                      info="Seri: momen lanjut jadi Part 2/3 (outro 'LANJUT PART 2', cover berlabel PART)")
                     with gr.Row():
                         mn = gr.Slider(10, 120, value=25, step=5, label="Durasi min (detik)")
                         mx = gr.Slider(15, 180, value=60, step=5, label="Durasi maks (detik)")
@@ -540,7 +549,7 @@ def build(C):
                      " if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'}); }")
         btn.click(run_wrap, [urls, upload, content, game, gvoice, n, mn, mx, lang, crop, subs, style, size, pos,
                              hook, silence, ai, wm, manual, fx_list, watermark, logo, tpl_list, tpl_cta,
-                             lut_mode, lut_name, lut_strength, facecam_size],
+                             lut_mode, lut_name, lut_strength, facecam_size, series],
                   [empty, gallery, files, status, pref_md])
 
         def on_rate(payload):

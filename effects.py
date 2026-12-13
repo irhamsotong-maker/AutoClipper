@@ -117,8 +117,8 @@ def plan(words, loud_db=None, clip_start=0.0, clip_end=0.0, mapper=None, total=0
     return {"emoji": emoji, "zoom": zooms}
 
 
-def zoom_filter(zooms, amount=0.12):
-    """Filter FFmpeg: zoom cepat 12% lalu kembali (punch-in)."""
+def zoom_filter(zooms, amount=0.12, w=1080, h=1920, focus_y=0.5):
+    """Filter FFmpeg: zoom cepat (punch-in) lalu kembali. focus_y = titik fokus vertikal (0 atas .. 1 bawah)."""
     if not zooms:
         return ""
     up, hold, down = 0.10, 0.75, 0.35
@@ -129,8 +129,8 @@ def zoom_filter(zooms, amount=0.12):
                f"if(between(t,{a:.3f},{b:.3f}),{1 + amount},"
                f"if(between(t,{b:.3f},{c:.3f}),1+{amount}*(1-(t-{b:.3f})/{down}),{expr})))")
         expr = seg
-    return (f"scale=w='2*trunc(540*({expr}))':h='2*trunc(960*({expr}))':eval=frame:flags=bicubic,"
-            f"crop=1080:1920")
+    return (f"scale=w='2*trunc({w / 2:.0f}*({expr}))':h='2*trunc({h / 2:.0f}*({expr}))':eval=frame:flags=bicubic,"
+            f"crop={w}:{h}:(iw-{w})/2:(ih-{h})*{focus_y}")
 
 
 # ---------------------------------------------------------------- emoji -> PNG

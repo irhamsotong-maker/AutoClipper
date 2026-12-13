@@ -24,6 +24,21 @@ FITUR PRO
 - AI lokal (Ollama) membaca video panjang per bagian, jadi video 1-3 jam pun bisa.
 - Tombol "Buka folder hasil".
 
+SERI PART 1/2/3 (panel 3)
+- "Seri 2 part" / "Seri 3 part": tiap momen dilanjutkan jadi Part 2 (dan 3) yang dimulai tepat
+  setelah part sebelumnya, dipotong rapi di batas kalimat.
+- Judul "(Part 1)", label intro "📺 PART 1 / 2", tombol outro "LANJUT PART 2",
+  caption "Part 1/2 — ... 👉 Lanjut Part 2 di video berikutnya".
+
+COVER / THUMBNAIL OTOMATIS (panel 5)
+- Tiap klip dapat file <nama klip>_cover.jpg (1080x1920): frame paling tajam di momen puncak,
+  judul besar dengan kata kunci disorot, label PART kalau seri.
+- Jadi poster di kartu klip; tombol 🖼️ untuk download. Pakai sebagai cover di TikTok/Reels/Shorts.
+
+ZOOM WAJAH SAAT TERIAK (panel 5)
+- Di layout facecam atas, hanya panel wajah yang zoom 25% saat teriak/kaget/suara terkeras
+  (+ bunyi boom); gameplay tetap utuh. Di layout lain, seluruh layar yang zoom.
+
 POSISI FACECAM & SAFE ZONE (hasil riset)
 - Layout paling efektif untuk klip streaming: facecam di ATAS (1/3 layar = 1080x640) dan
   gameplay di bawah (1080x1280). Ini bawaan AutoClipper.

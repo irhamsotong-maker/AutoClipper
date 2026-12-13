@@ -926,6 +926,7 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
         mode = "Gameplay kotak tengah + blur"  # facecam tidak ditemukan
 
     fc_size = fx_cfg.get("facecam_size", "1/3")
+    stack_hf = None  # tinggi panel facecam kalau layout facecam-atas dipakai
     if mode.startswith("Facecam") and facecam and src_w and fc_size == "pip":
         # gameplay penuh 9:16 + facecam kecil di kanan atas (di dalam safe zone, di atas kolom tombol TikTok)
         import scene as scene_mod
@@ -961,6 +962,7 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
         import scene as scene_mod
         HF = {"1/3": 640, "40%": 768, "1/2": 960}.get(fc_size, 640)
         HG = H - HF
+        stack_hf = HF
         fcrop = scene_mod.facecam_crop(scene, src_w, src_h, W, HF, off_x, off_y)
         fx, fy, fw, fh = fcrop or facecam
         target = W / HG
@@ -1056,8 +1058,17 @@ def render_clip(video, src_w, src_h, has_audio, clip, out_path, mode, ass_path, 
         vlabel = "[vlut]"
     elif fx.get("color"):
         chain.append(effects.color_filter())
-    if fx.get("zoom"):
-        chain.append(effects.zoom_filter(fx["zoom"]))
+    face_zoom = bool(fx.get("face_zoom") and stack_hf and fx.get("zoom_times"))
+    if (fx.get("zoom") or fx.get("zoom_times")) and not face_zoom:
+        chain.append(effects.zoom_filter(fx.get("zoom") or fx["zoom_times"]))
+    if face_zoom:
+        # hanya panel wajah yang zoom (25%) saat teriak/kaget; gameplay tetap utuh
+        HG_ = H - stack_hf
+        pre_chain = ",".join(chain) if chain else "null"
+        graph += (f";{vlabel}{pre_chain},split=2[fzt][fzb];"
+                  f"[fzt]crop={W}:{stack_hf}:0:0,{effects.zoom_filter(fx['zoom_times'], 0.25, W, stack_hf, 0.45)}[fzt2];"
+                  f"[fzb]crop={W}:{HG_}:0:{stack_hf}[fzb2];[fzt2][fzb2]vstack=2[vfz]")
+        vlabel, chain = "[vfz]", []
     chain.append(f"ass={Path(ass_path).name}" if ass_path else "null")
     graph += f";{vlabel}{','.join(chain)}[fx0]"
     cur, n_ = "[fx0]", 0
@@ -1227,6 +1238,49 @@ def layout_label(mode, scene):
     return "Otomatis → Gameplay kotak tengah + blur"
 
 
+def make_series(clips, segments, parts, mn, mx, duration, manual=False):
+    """Pecah tiap momen jadi seri berurutan: Part 1 = momennya, Part 2/3 = lanjutan setelahnya."""
+    if parts <= 1 or manual or not clips:
+        return clips
+    out = []
+    for sid, c in enumerate(clips):
+        L = c["end"] - c["start"]
+        group = [dict(c, part=1, series=sid, base_title=c["title"])]
+        st = c["end"]
+        for k in range(2, parts + 1):
+            target = max(mn, min(L, mx))
+            after = [x for x in segments if x["start"] >= st - 0.05] if segments else []
+            if after and after[0]["start"] - st <= 6.0:
+                # lanjutan berdasarkan kalimat berikutnya
+                s0 = st if after[0]["start"] - st < 1.5 else after[0]["start"] - 0.8
+                e0 = s0
+                for x in after:
+                    if x["end"] - s0 > mx:
+                        break
+                    e0 = x["end"]
+                    if e0 - s0 >= target:
+                        break
+            else:
+                # tidak ada omongan dekat (mis. sedang main game) -> lanjut berdasarkan waktu
+                s0, e0 = st, min(duration, st + target)
+                inside = [x for x in segments if x["start"] < e0 < x["end"]]
+                if inside:  # jangan potong di tengah kalimat
+                    x = inside[0]
+                    e0 = x["end"] if x["end"] - s0 <= mx else x["start"]
+            if e0 - s0 < mn * 0.6 or s0 >= duration - 1:
+                break
+            group.append({"start": s0, "end": e0, "title": c["title"], "base_title": c["title"],
+                          "score": c["score"], "part": k, "series": sid,
+                          "hashtags": c.get("hashtags"), "caption": None})
+            st = e0
+        for g in group:
+            g["of"] = len(group)
+            if len(group) > 1:
+                g["title"] = f"{g['base_title']} (Part {g['part']})"
+        out += group
+    return out
+
+
 def attach_templates(out, c, opts, use_intro, use_outro, has_audio, whoosh=None, gamey=False):
     """Render intro/outro HyperFrames untuk klip ini lalu gabungkan. Kembalikan tambahan durasi."""
     import hf_templates
@@ -1238,17 +1292,22 @@ def attach_templates(out, c, opts, use_intro, use_outro, has_audio, whoosh=None,
     added = 0.0
     if use_intro:
         bg = hf_templates.frame(out, tdir / f"{stem}_first.jpg", FFMPEG)
-        title = re.sub(r"\.\.\.$", "", c["title"]).strip()
+        title = re.sub(r"\.\.\.$", "", c.get("base_title") or c["title"]).strip()
+        tag = opts.get("tpl_tag") or ("🎮 MOMEN EPIC" if gamey else "🔥 TONTON SAMPAI HABIS")
+        if c.get("of", 1) > 1:
+            tag = f"📺 PART {c['part']} / {c['of']}"
         intro = hf_templates.render("intro", {
             "title": title, "highlight": hf_templates.pick_highlight(title),
-            "tag": opts.get("tpl_tag") or ("🎮 MOMEN EPIC" if gamey else "🔥 TONTON SAMPAI HABIS"),
+            "tag": tag,
             "handle": handle}, tdir / f"{stem}_intro.mp4", bg=bg, ffmpeg=FFMPEG)
         added += 1.8
     if use_outro:
         bg = hf_templates.frame(out, tdir / f"{stem}_last.jpg", FFMPEG, at_end=True)
         letters = re.findall(r"[A-Za-z0-9]", handle)
         outro = hf_templates.render("outro", {
-            "handle": handle, "cta": (opts.get("tpl_cta") or "FOLLOW UNTUK PART 2").strip(),
+            "handle": handle,
+            "cta": (f"LANJUT PART {c['part'] + 1}" if c.get("of", 1) > c.get("part", 1)
+                    else (opts.get("tpl_cta") or "FOLLOW UNTUK PART 2").strip()),
             "initial": letters[0] if letters else "★", "has_logo": "1" if opts.get("logo") else "0"},
             tdir / f"{stem}_outro.mp4", bg=bg, logo=opts.get("logo"), ffmpeg=FFMPEG)
         added += 2.4
@@ -1376,6 +1435,9 @@ def process_one(url, upload, opts, prog, job_root):
                 log.append("Highlight dipilih oleh algoritma skor (hook, reaksi, energi suara"
                            + (", aksi game" if action is not None else "") + ").")
     clips.sort(key=lambda c: c["start"])
+    clips = make_series(clips, segments, int(opts.get("series_parts", 1) or 1), mn, mx, duration, bool(manual))
+    if any(c.get("of", 1) > 1 for c in clips):
+        log.append(f"📺 Seri: {len(set(c['series'] for c in clips))} momen × sampai {max(c['of'] for c in clips)} part")
     if is_game or is_stream:
         tags = game_mode.GAME_TAGS.get(opts.get("game"), game_mode.GAME_TAGS["Lainnya"])
         for c in clips:
@@ -1389,14 +1451,14 @@ def process_one(url, upload, opts, prog, job_root):
     lut_mode = opts.get("lut_mode") or ("custom" if opts.get("lut") else "standar")
     if lut_mode == "custom" and not opts.get("lut"):
         lut_mode = "standar"
-    fx_on = (any(opts.get(k) for k in ("fx_color", "fx_zoom", "fx_emoji", "fx_sfx", "fx_bar"))
+    fx_on = (any(opts.get(k) for k in ("fx_color", "fx_zoom", "fx_emoji", "fx_sfx", "fx_bar", "fx_facezoom", "fx_cover"))
              or opts.get("logo") or lut_mode != "standar")
     pct = int(opts.get("lut_strength", 0.8) * 100)
     if lut_mode == "custom":
         log.append(f"🎨 Warna: LUT custom {Path(opts['lut']).name} ({pct}%)")
     mood_notes = []
     loud_db = None
-    if has_audio and opts.get("fx_zoom"):
+    if has_audio and (opts.get("fx_zoom") or opts.get("fx_facezoom") or opts.get("fx_cover")):
         try:
             loud_db = game_mode.loudness_track(FFMPEG, video, cdir, NO_WINDOW)
         except Exception as ex:
@@ -1473,6 +1535,9 @@ def process_one(url, upload, opts, prog, job_root):
                   "lut": clip_lut, "lut_strength": opts.get("lut_strength", 0.8)}
             if opts.get("fx_zoom"):
                 fx["zoom"] = pl["zoom"]
+            if opts.get("fx_facezoom"):
+                fx["face_zoom"] = True
+                fx["zoom_times"] = pl["zoom"]
             if opts.get("fx_emoji"):
                 fx["emoji"] = []
                 for t0, t1, emo in pl["emoji"]:
@@ -1481,7 +1546,7 @@ def process_one(url, upload, opts, prog, job_root):
                         fx["emoji"].append((t0, t1, png, emoji_y))
             if sfx_files:
                 fx["sfx"] = {"whoosh": sfx_files[0], "boom": sfx_files[1],
-                             "booms": pl["zoom"][:3] if opts.get("fx_zoom") else []}
+                             "booms": pl["zoom"][:3] if (opts.get("fx_zoom") or opts.get("fx_facezoom")) else []}
             if opts.get("logo"):
                 fx["logo"] = opts["logo"]
         ass = None
@@ -1496,25 +1561,55 @@ def process_one(url, upload, opts, prog, job_root):
         out = job / f"{name}.mp4"
         fx = fx or {}
         fx["facecam_size"] = opts.get("facecam_size", "1/3")
+        tpl_added = 0.0
         render_clip(video, w, h, has_audio, c, out, opts["crop"], ass, HW["nvenc"], intervals, None, scene, fx)
-        try:
-            safezone_preview(out, out.with_name(out.stem + "_safezone.jpg"))
-        except Exception as ex:
-            print("Pratinjau safe zone gagal:", ex)
         if tpl_intro or tpl_outro:
             p((k - 0.5) / max(1, len(clips)), f"Template animasi klip {k}/{len(clips)}...")
             try:
-                final_len += attach_templates(out, c, opts, tpl_intro, tpl_outro, has_audio,
-                                              sfx_files[0] if sfx_files else None, is_game or is_stream)
+                tpl_added = attach_templates(out, c, opts, tpl_intro, tpl_outro, has_audio,
+                                             sfx_files[0] if sfx_files else None, is_game or is_stream)
+                final_len += tpl_added
             except Exception as ex:
                 print("Template animasi gagal:", ex)
                 log.append(f"⚠️ Template klip {k} gagal: {str(ex)[:160]}")
+        try:
+            safezone_preview(out, out.with_name(out.stem + "_safezone.jpg"),
+                             at=(1.8 if tpl_added >= 1.8 and tpl_intro else 0) + (final_len - tpl_added) * 0.4)
+        except Exception as ex:
+            print("Pratinjau safe zone gagal:", ex)
+        if opts.get("fx_cover"):
+            try:
+                import cover
+                import hf_templates
+                base_len = final_len - tpl_added
+                peak = None
+                if fx and fx.get("zoom_times"):
+                    peak = fx["zoom_times"][0]
+                elif fx and fx.get("zoom"):
+                    peak = fx["zoom"][0]
+                elif fx and fx.get("emoji"):
+                    peak = fx["emoji"][0][0] + 0.4
+                if peak is None:
+                    peak = base_len * 0.35
+                peak += 1.8 if (tpl_intro and tpl_added >= 1.8) else 0.0
+                ttl = c.get("base_title") or c["title"]
+                cover.make_cover(FFMPEG, out, out.with_name(out.stem + "_cover.jpg"), ttl,
+                                 hf_templates.pick_highlight(ttl), peak,
+                                 f"PART {c['part']}" if c.get("of", 1) > 1 else None)
+            except Exception as ex:
+                print("Cover gagal:", ex)
+                log.append(f"⚠️ Cover klip {k} gagal: {str(ex)[:120]}")
         if ass:
             try:
                 ass.unlink()
             except Exception:
                 pass
-        cap_text = f"{c['title']}\n\n{c['caption']}\n\n{' '.join(c['hashtags'])}\n"
+        part_note = (f"Part {c['part']}/{c['of']} — " if c.get("of", 1) > 1 else "")
+        if c.get("of", 1) > c.get("part", 1):
+            part_note_end = f"\n\n👉 Lanjut Part {c['part'] + 1} di video berikutnya"
+        else:
+            part_note_end = ""
+        cap_text = f"{c['title']}\n\n{part_note}{c['caption']}{part_note_end}\n\n{' '.join(c['hashtags'])}\n"
         (job / f"{name}.txt").write_text(cap_text, encoding="utf-8")
         captions.append(f"=== {k}. {c['title']} ===\n{cap_text}")
         clip_meta[out.name] = {"title": c["title"], "start": c["start"], "end": c["end"],
